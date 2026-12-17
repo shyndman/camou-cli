@@ -52,6 +52,8 @@ class Config(BaseModel):
         populate_by_name=True, extra="allow"
     )
 
+    # Frozen rendering-noise seeds generated once per persistent profile so the
+    # Browser's canvas and font-metrics fingerprint stays stable across launches.
     canvas_aa_offset: int | None = Field(
         default=None,
         validation_alias="canvas:aaOffset",
@@ -67,6 +69,9 @@ class Config(BaseModel):
         validation_alias="fonts:spacing_seed",
         serialization_alias="fonts:spacing_seed",
     )
+
+    # GeoIP-derived location fields updated whenever --proxy with GeoIP resolves
+    # a new exit location, keeping timezone and geolocation aligned with the IP.
     timezone: str | None = None
     geolocation_latitude: float | None = Field(
         default=None,

@@ -28,20 +28,49 @@ class ResponseData(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     url: str | None = None
+    """Current active Tab URL after navigation or ``url`` query."""
+
     title: str | None = None
+    """Current active Tab document title after navigation or ``title`` query."""
+
     snapshot: str | None = None
+    """Full ARIA snapshot tree captured for the active Tab."""
+
     snapshot_diff: str | None = None
+    """Unified diff against the previous ARIA snapshot for the active Tab."""
+
     snapshot_unchanged: bool | None = None
+    """True when post-action observation saw no ARIA snapshot changes."""
+
     snapshot_path: str | None = None
+    """Filesystem path where the full ARIA snapshot file was written."""
+
     text: str | None = None
+    """Extracted text content returned by the ``text`` command."""
+
     result: JsonValue = None
+    """JSON-serializable value returned by ``eval``."""
+
     path: str | None = None
+    """Output file path written by ``screenshot``, ``pdf``, or ``cookies export``."""
+
     base64: str | None = None
+    """Base64-encoded PNG screenshot returned when no output path is given."""
+
     closed: bool | None = None
+    """True when ``close`` or closing the last Tab ended the Session."""
+
     count: int | None = None
+    """Number of cookies exported or imported by ``cookies``."""
+
     tabs: list[Tab] | None = None
+    """Owned Tab list returned by Tab commands or injected on Tab-set changes."""
+
     sessions: list[SessionInfo] | None = None
+    """Active Sessions currently tracked by the daemon (``sessions`` command)."""
+
     cookies: list[dict[str, JsonValue]] | None = None
+    """Raw Playwright cookie records returned by ``cookies list``."""
 
 
 class OkResponse(BaseModel):
