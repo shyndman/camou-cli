@@ -15,6 +15,13 @@ import pytest
 
 from camoufox_cli.browser import (
     DEFAULT_BROWSER_LAUNCHER,
+    FLAG_CLONE_FROM,
+    FLAG_HEADED,
+    FLAG_LOCALE,
+    FLAG_NO_GEOIP,
+    FLAG_PERSISTENT,
+    FLAG_PROXY,
+    BrowserLaunchConfig,
     BrowserLauncher,
     BrowserRuntime,
     CamoufoxLauncher,
@@ -23,27 +30,20 @@ from camoufox_cli.foundation.runtime_guard import (
     DaemonAlreadyRunningError,
     DaemonRuntimeGuard,
 )
-from camoufox_cli.launch_config import (
-    FLAG_CLONE_FROM,
-    FLAG_HEADED,
-    FLAG_LOCALE,
-    FLAG_NO_GEOIP,
-    FLAG_PERSISTENT,
-    FLAG_PROXY,
-    BrowserLaunchConfig,
-)
-from camoufox_cli.models import (
+from camoufox_cli.observation import SettleConfig
+from camoufox_cli.protocol import (
     ErrorResponse,
     OkResponse,
+    OpenCommand,
+    OpenParams,
     Response,
-    ResponseData,
     SessionInfo,
+    TabsCommand,
+    UrlCommand,
     response_adapter,
 )
-from camoufox_cli.observation import SettleConfig
-from camoufox_cli.registry import IdleTimer, _inject_tab_changes
 from camoufox_cli.server import DaemonServer
-from camoufox_cli.session import Session
+from camoufox_cli.sessions import IdleTimer, SessionRegistry
 from camoufox_cli.types import Tab, resolve_runtime_paths
 
 from .fake_browser import (
@@ -54,164 +54,135 @@ from .fake_browser import (
 )
 
 
-def _ok(data: dict[str, object] | None = None) -> OkResponse:
-    return OkResponse(
-        id="r1", data=ResponseData.model_validate(data) if data is not None else None
-    )
-
-
 def _tab(index: int, active: bool, url: str = "https://x", title: str = "T") -> Tab:
     return {"index": index, "url": url, "title": title, "active": active}
 
 
 class TestInjectTabChanges:
-    async def test_injects_tab_list_when_set_changes(self) -> None:
+    """In-process tab-change injection exercised through SessionRegistry.dispatch."""
+
+    def _registry(self, launcher: FakeBrowserLauncher) -> SessionRegistry:
+        return SessionRegistry(
+            default_timeout_s=60.0,
+            on_shutdown=lambda _reason: None,
+            browser_launcher=launcher,
+            settle_config=FAST_SETTLE_CONFIG,
+        )
+
+    async def test_injects_tab_list_when_set_changes_and_skips_when_unchanged(
+        self,
+    ) -> None:
         launcher = FakeBrowserLauncher()
-        runtime = BrowserRuntime(browser_id="s1", browser_launcher=launcher)
-        session = Session(name="s1", browser=runtime)
+        registry = self._registry(launcher)
         try:
-            page = await session.ensure_tab()
-            _ = await page.goto("https://x")
+            opened = await registry.dispatch(
+                OpenCommand(
+                    id="r1",
+                    session="s1",
+                    params=OpenParams(url="https://x"),
+                )
+            )
+            assert isinstance(opened, OkResponse)
+            assert opened.data is not None
+            assert opened.data.tabs == [_tab(0, True, "https://x", "Title:https://x")]
+
+            # Unchanged Tab set does not re-inject tabs.
+            steady = await registry.dispatch(UrlCommand(id="r2", session="s1"))
+            assert isinstance(steady, OkResponse)
+            assert steady.data is not None
+            assert steady.data.tabs is None
+
+            # Popup changes the owned Tab set, so the next command injects tabs.
             _ = launcher.last_browser("s1").tabs[0].emit_popup("https://y")
-
-            resp = _ok()
-            await _inject_tab_changes(session, resp)
-
-            assert resp.data is not None
-            assert resp.data.tabs == [
+            after_popup = await registry.dispatch(UrlCommand(id="r3", session="s1"))
+            assert isinstance(after_popup, OkResponse)
+            assert after_popup.data is not None
+            assert after_popup.data.tabs == [
                 _tab(0, True, "https://x", "Title:https://x"),
                 _tab(1, False, "https://y", "Title:https://y"),
             ]
         finally:
-            await runtime.close()
+            await registry.shutdown_all()
 
-    async def test_does_not_reinject_when_set_unchanged(self) -> None:
+    async def test_tracks_sessions_and_shared_browser_tenants_independently(
+        self,
+    ) -> None:
         launcher = FakeBrowserLauncher()
-        runtime = BrowserRuntime(browser_id="s1", browser_launcher=launcher)
-        session = Session(name="s1", browser=runtime)
+        registry = self._registry(launcher)
         try:
-            page = await session.ensure_tab()
-            _ = await page.goto("https://x")
+            r1 = await registry.dispatch(
+                OpenCommand(
+                    id="o1",
+                    session="w1",
+                    share="pool",
+                    params=OpenParams(url="https://w1"),
+                )
+            )
+            r2 = await registry.dispatch(
+                OpenCommand(
+                    id="o2",
+                    session="w2",
+                    share="pool",
+                    params=OpenParams(url="https://w2"),
+                )
+            )
+            assert isinstance(r1, OkResponse) and r1.data is not None
+            assert isinstance(r2, OkResponse) and r2.data is not None
+            assert r1.data.tabs == [_tab(0, True, "https://w1", "Title:https://w1")]
+            assert r2.data.tabs == [_tab(0, True, "https://w2", "Title:https://w2")]
 
-            first = _ok()
-            await _inject_tab_changes(session, first)
-            assert first.data is not None and first.data.tabs is not None
-
-            second = _ok()
-            await _inject_tab_changes(session, second)
-            assert second.data is None or second.data.tabs is None
-        finally:
-            await runtime.close()
-
-    async def test_tracks_sessions_independently(self) -> None:
-        launcher = FakeBrowserLauncher()
-        r1_rt = BrowserRuntime(browser_id="s1", browser_launcher=launcher)
-        r2_rt = BrowserRuntime(browser_id="s2", browser_launcher=launcher)
-        s1 = Session(name="s1", browser=r1_rt)
-        s2 = Session(name="s2", browser=r2_rt)
-        try:
-            p1 = await s1.ensure_tab()
-            _ = await p1.goto("https://1")
-            p2 = await s2.ensure_tab()
-            _ = await p2.goto("https://2")
-
-            r1 = _ok()
-            r2 = _ok()
-            await _inject_tab_changes(s1, r1)
-            await _inject_tab_changes(s2, r2)
-
-            assert r1.data is not None and r1.data.tabs is not None
-            assert r2.data is not None and r2.data.tabs is not None
-            assert r1.data.tabs[0]["url"] == "https://1"
-            assert r2.data.tabs[0]["url"] == "https://2"
-        finally:
-            await r1_rt.close()
-            await r2_rt.close()
-
-    async def test_shared_browser_session_only_injects_owned_tabs(self) -> None:
-        launcher = FakeBrowserLauncher()
-        runtime = BrowserRuntime(
-            browser_id="pool", shared=True, browser_launcher=launcher
-        )
-        s1 = Session(name="w1", browser=runtime, share="pool")
-        s2 = Session(name="w2", browser=runtime, share="pool")
-        try:
-            p1 = await s1.ensure_tab()
-            _ = await p1.goto("https://w1")
-            p2 = await s2.ensure_tab()
-            _ = await p2.goto("https://w2")
-
-            r1, r2 = _ok(), _ok()
-            await _inject_tab_changes(s1, r1)
-            await _inject_tab_changes(s2, r2)
-
-            assert r1.data is not None and r1.data.tabs == [
-                _tab(0, True, "https://w1", "Title:https://w1")
-            ]
-            assert r2.data is not None and r2.data.tabs == [
-                _tab(0, True, "https://w2", "Title:https://w2")
-            ]
-
-            # Opening a popup tab in w1 does NOT trigger tab-change injection in w2.
+            # Opening a popup Tab in w1 does NOT trigger tab-change injection in w2.
             _ = (
                 launcher.last_browser("pool")
                 .tab_with_url("https://w1")
                 .emit_popup("https://w1b")
             )
 
-            r2_next = _ok()
-            await _inject_tab_changes(s2, r2_next)
-            assert r2_next.data is None or r2_next.data.tabs is None
+            r2_next = await registry.dispatch(
+                UrlCommand(id="u2", session="w2", share="pool")
+            )
+            assert isinstance(r2_next, OkResponse) and r2_next.data is not None
+            assert r2_next.data.tabs is None
 
-            r1_next = _ok()
-            await _inject_tab_changes(s1, r1_next)
-            assert r1_next.data is not None and r1_next.data.tabs == [
+            r1_next = await registry.dispatch(
+                UrlCommand(id="u1", session="w1", share="pool")
+            )
+            assert isinstance(r1_next, OkResponse) and r1_next.data is not None
+            assert r1_next.data.tabs == [
                 _tab(0, True, "https://w1", "Title:https://w1"),
                 _tab(1, False, "https://w1b", "Title:https://w1b"),
             ]
         finally:
-            await runtime.close()
+            await registry.shutdown_all()
 
-    async def test_skips_when_browser_not_running(self) -> None:
+    async def test_tabs_command_advances_signature_without_redundant_reinject(
+        self,
+    ) -> None:
         launcher = FakeBrowserLauncher()
-        runtime = BrowserRuntime(browser_id="s1", browser_launcher=launcher)
-        session = Session(name="s1", browser=runtime)
-
-        resp = _ok()
-        await _inject_tab_changes(session, resp)
-
-        assert resp.data is None or resp.data.tabs is None
-
-    async def test_skips_on_failed_response(self) -> None:
-        launcher = FakeBrowserLauncher()
-        runtime = BrowserRuntime(browser_id="s1", browser_launcher=launcher)
-        session = Session(name="s1", browser=runtime)
+        registry = self._registry(launcher)
         try:
-            _ = await session.ensure_tab()
+            _ = await registry.dispatch(
+                OpenCommand(
+                    id="o1",
+                    session="s1",
+                    params=OpenParams(url="https://a"),
+                )
+            )
+            _ = launcher.last_browser("s1").tabs[0].emit_popup("https://b")
 
-            resp = ErrorResponse(id="r1", error="boom")
-            await _inject_tab_changes(session, resp)
+            tabs_resp = await registry.dispatch(TabsCommand(id="t1", session="s1"))
+            assert isinstance(tabs_resp, OkResponse) and tabs_resp.data is not None
+            assert tabs_resp.data.tabs == [
+                _tab(0, True, "https://a", "Title:https://a"),
+                _tab(1, False, "https://b", "Title:https://b"),
+            ]
 
-            assert isinstance(resp, ErrorResponse)
+            # Following command sees the updated signature and omits tabs.
+            next_resp = await registry.dispatch(UrlCommand(id="u1", session="s1"))
+            assert isinstance(next_resp, OkResponse) and next_resp.data is not None
+            assert next_resp.data.tabs is None
         finally:
-            await runtime.close()
-
-    async def test_does_not_overwrite_handler_tab_list(self) -> None:
-        """A tab command already carries its own list; injection must not clobber it."""
-        launcher = FakeBrowserLauncher()
-        runtime = BrowserRuntime(browser_id="s1", browser_launcher=launcher)
-        session = Session(name="s1", browser=runtime)
-        try:
-            _ = await session.ensure_tab()
-            handler_tabs = [_tab(0, True, url="https://handler")]
-
-            resp = _ok({"tabs": handler_tabs})
-            await _inject_tab_changes(session, resp)
-
-            assert resp.data is not None
-            assert resp.data.tabs == handler_tabs
-        finally:
-            await runtime.close()
+            await registry.shutdown_all()
 
 
 async def _send_async_command(
@@ -232,7 +203,7 @@ def _tmp_server(
     tmp_path: Path,
     *,
     timeout_s: float = 60.0,
-    browser_launcher: BrowserLauncher | None = None,
+    browser_launcher: BrowserLauncher = DEFAULT_BROWSER_LAUNCHER,
     settle_config: SettleConfig = FAST_SETTLE_CONFIG,
 ) -> DaemonServer:
     return DaemonServer(
@@ -1065,8 +1036,8 @@ class TestSharedBrowsersAndTenantSessions:
                 )
                 assert isinstance(r, ErrorResponse)
             assert launcher.launch_counts == {}
-            assert server.registry._sessions == {}
-            assert server.registry._shared_browsers == {}
+            assert not server.registry.has_browsers
+            assert server.registry.active_sessions() == []
 
             # Open with empty URL fails before launching or leaving empty state.
             empty_url = await _send_async_command(
@@ -1080,8 +1051,8 @@ class TestSharedBrowsersAndTenantSessions:
                 },
             )
             assert isinstance(empty_url, ErrorResponse)
-            assert server.registry._sessions == {}
-            assert server.registry._shared_browsers == {}
+            assert not server.registry.has_browsers
+            assert server.registry.active_sessions() == []
 
             # Failed launch rolls back w1 and pool cleanly so retry succeeds.
             fail_open = await _send_async_command(
@@ -1095,8 +1066,8 @@ class TestSharedBrowsersAndTenantSessions:
                 },
             )
             assert isinstance(fail_open, ErrorResponse)
-            assert server.registry._sessions == {}
-            assert server.registry._shared_browsers == {}
+            assert not server.registry.has_browsers
+            assert server.registry.active_sessions() == []
 
             ok_open = await _send_async_command(
                 server.socket_path,

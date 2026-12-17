@@ -1,78 +1,95 @@
-from typing import cast
+"""Tests for humanized and non-humanized typing via public Session execution."""
+
+from collections.abc import AsyncIterator
 
 import pytest
 
-from camoufox_cli import commands
-from camoufox_cli.models import RefTextParams
-from camoufox_cli.session import Session
+from camoufox_cli.browser import BrowserRuntime
+from camoufox_cli.protocol import (
+    FillCommand,
+    OkResponse,
+    OpenCommand,
+    OpenParams,
+    RefTextParams,
+    TypeCommand,
+)
+from camoufox_cli.sessions import Session, execute_action
+
+from .fake_browser import FAST_SETTLE_CONFIG, FakeBrowserLauncher, FakeTab
 
 
-class _FakeLocator:
-    def __init__(self) -> None:
-        self.presses: list[tuple[str, float | None]] = []
-        self.seq: str | None = None
-        self.filled: list[str] = []
-
-    async def press(self, key: str, delay: float | None = None) -> None:
-        self.presses.append((key, delay))
-
-    async def press_sequentially(self, text: str) -> None:
-        self.seq = text
-
-    async def fill(self, text: str) -> None:
-        self.filled.append(text)
-
-
-def _session() -> Session:
-    return cast(Session, object())
-
-
-def _patch_resolve(monkeypatch: pytest.MonkeyPatch, fake: _FakeLocator) -> None:
-    def resolve(_session: Session, _ref: str) -> _FakeLocator:
-        return fake
-
-    monkeypatch.setattr(commands, "_resolve_ref", resolve)
+@pytest.fixture
+async def fake_session() -> AsyncIterator[tuple[Session, FakeTab]]:
+    launcher = FakeBrowserLauncher()
+    runtime = BrowserRuntime(browser_id="typing", browser_launcher=launcher)
+    session = Session(name="typing", browser=runtime, settle_config=FAST_SETTLE_CONFIG)
+    resp = await execute_action(
+        session,
+        OpenCommand(id="open", params=OpenParams(url="https://typing.test")),
+    )
+    assert isinstance(resp, OkResponse)
+    try:
+        yield session, launcher.last_browser("typing").tabs[0]
+    finally:
+        await runtime.close()
 
 
 async def test_type_humanized_presses_with_dwell(
-    monkeypatch: pytest.MonkeyPatch,
+    fake_session: tuple[Session, FakeTab],
 ) -> None:
-    fake = _FakeLocator()
-    _patch_resolve(monkeypatch, fake)
-    _ = await commands._cmd_type(
-        _session(), "r1", RefTextParams(ref="@e1", text="hi there")
+    session, tab = fake_session
+    resp = await execute_action(
+        session,
+        TypeCommand(id="r1", params=RefTextParams(ref="@e1", text="hi there")),
     )
-    assert fake.seq is None
-    assert fake.presses and all(d is not None for _, d in fake.presses)
+    assert isinstance(resp, OkResponse)
+    assert tab.sequential_text == []
+    assert tab.key_presses
+    assert all(
+        sel == "aria-ref=e1" and delay is not None for sel, _, delay in tab.key_presses
+    )
 
 
 async def test_type_no_humanize_uses_press_sequentially(
-    monkeypatch: pytest.MonkeyPatch,
+    fake_session: tuple[Session, FakeTab],
 ) -> None:
-    fake = _FakeLocator()
-    _patch_resolve(monkeypatch, fake)
-    _ = await commands._cmd_type(
-        _session(), "r1", RefTextParams(ref="@e1", text="hi", humanize=False)
+    session, tab = fake_session
+    resp = await execute_action(
+        session,
+        TypeCommand(
+            id="r1",
+            params=RefTextParams(ref="@e1", text="hi", humanize=False),
+        ),
     )
-    assert fake.seq == "hi"
-    assert not fake.presses
+    assert isinstance(resp, OkResponse)
+    assert tab.sequential_text == [("aria-ref=e1", "hi")]
+    assert tab.key_presses == []
 
 
 async def test_fill_humanized_clears_then_types(
-    monkeypatch: pytest.MonkeyPatch,
+    fake_session: tuple[Session, FakeTab],
 ) -> None:
-    fake = _FakeLocator()
-    _patch_resolve(monkeypatch, fake)
-    _ = await commands._cmd_fill(_session(), "r1", RefTextParams(ref="@e1", text="abc"))
-    assert fake.filled == [""]
-    assert fake.presses
-
-
-async def test_fill_no_humanize_sets_value(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = _FakeLocator()
-    _patch_resolve(monkeypatch, fake)
-    _ = await commands._cmd_fill(
-        _session(), "r1", RefTextParams(ref="@e1", text="abc", humanize=False)
+    session, tab = fake_session
+    resp = await execute_action(
+        session,
+        FillCommand(id="r1", params=RefTextParams(ref="@e1", text="abc")),
     )
-    assert fake.filled == ["abc"]
-    assert not fake.presses
+    assert isinstance(resp, OkResponse)
+    assert tab.filled_text == [("aria-ref=e1", "")]
+    assert tab.key_presses
+
+
+async def test_fill_no_humanize_sets_value(
+    fake_session: tuple[Session, FakeTab],
+) -> None:
+    session, tab = fake_session
+    resp = await execute_action(
+        session,
+        FillCommand(
+            id="r1",
+            params=RefTextParams(ref="@e1", text="abc", humanize=False),
+        ),
+    )
+    assert isinstance(resp, OkResponse)
+    assert tab.filled_text == [("aria-ref=e1", "abc")]
+    assert tab.key_presses == []

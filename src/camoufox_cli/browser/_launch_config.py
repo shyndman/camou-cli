@@ -133,22 +133,6 @@ class BrowserLaunchConfig(BaseModel):
         """Return True if at least one Browser launch option was explicitly set."""
         return bool(self.model_fields_set)
 
-    def resolve(self, defaults: BrowserLaunchConfig) -> BrowserLaunchConfig:
-        """Fill omitted fields from ``defaults`` to produce a concrete config."""
-        fields_set = self.model_fields_set
-        return BrowserLaunchConfig(
-            headless=self.headless if "headless" in fields_set else defaults.headless,
-            persistent=(
-                self.persistent if "persistent" in fields_set else defaults.persistent
-            ),
-            proxy=self.proxy if "proxy" in fields_set else defaults.proxy,
-            geoip=self.geoip if "geoip" in fields_set else defaults.geoip,
-            locale=self.locale if "locale" in fields_set else defaults.locale,
-            clone_from=(
-                self.clone_from if "clone_from" in fields_set else defaults.clone_from
-            ),
-        )
-
     def conflicts_with(self, active: BrowserLaunchConfig) -> list[str]:
         """Return CLI flag names for explicit fields that disagree with ``active``."""
         checks: tuple[_LaunchOptionCheck, ...] = (

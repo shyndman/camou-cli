@@ -10,12 +10,14 @@ from typing import cast
 
 from playwright.async_api import BrowserContext, Page
 from playwright.async_api import Error as PlaywrightError
+from pydantic import JsonValue
 
 from camoufox_cli.browser import (
+    BrowserLaunchConfig,
     BrowserLaunchRequest,
     BrowserLaunchResult,
+    Geo,
 )
-from camoufox_cli.launch_config import BrowserLaunchConfig
 from camoufox_cli.observation import SettleConfig
 
 FAST_SETTLE_CONFIG: SettleConfig = SettleConfig(
@@ -29,6 +31,35 @@ _CLOSED_TAB_ERROR: str = "Target page, context or browser has been closed"
 _DEFAULT_TAB_URL: str = "about:blank"
 
 
+class FakeIdentityProvider:
+    """In-memory ``IdentityProvider`` adapter for fast persistent-profile tests."""
+
+    def __init__(
+        self,
+        *,
+        fingerprint: dict[str, JsonValue] | None = None,
+        geo_by_proxy: dict[str, Geo | None] | None = None,
+    ) -> None:
+        self._fingerprint: dict[str, JsonValue] = (
+            dict(fingerprint)
+            if fingerprint is not None
+            else {"screen": {"width": 1440, "height": 900}}
+        )
+        self._geo_by_proxy: dict[str, Geo | None] = (
+            dict(geo_by_proxy) if geo_by_proxy is not None else {}
+        )
+        self.generated_for_os: list[str] = []
+        self.geolocated_proxies: list[str] = []
+
+    def generate_fingerprint(self, *, os_name: str) -> dict[str, JsonValue]:
+        self.generated_for_os.append(os_name)
+        return dict(self._fingerprint)
+
+    def geolocate_proxy(self, proxy_url: str) -> Geo | None:
+        self.geolocated_proxies.append(proxy_url)
+        return self._geo_by_proxy.get(proxy_url)
+
+
 class FakeLocator:
     """In-memory stand-in for Playwright ``Locator``."""
 
@@ -39,6 +70,15 @@ class FakeLocator:
     async def aria_snapshot(self, *, mode: str = "default") -> str:
         del mode
         return self._tab.aria_snapshot
+
+    async def press(self, key: str, delay: float | None = None) -> None:
+        self._tab.key_presses.append((self.selector, key, delay))
+
+    async def press_sequentially(self, text: str) -> None:
+        self._tab.sequential_text.append((self.selector, text))
+
+    async def fill(self, text: str) -> None:
+        self._tab.filled_text.append((self.selector, text))
 
 
 class FakeTab:
@@ -62,6 +102,10 @@ class FakeTab:
         self._doc_id: str | None = None
         self.closed: bool = False
         self.brought_to_front_count: int = 0
+        self.goto_urls: list[str] = []
+        self.key_presses: list[tuple[str, str, float | None]] = []
+        self.sequential_text: list[tuple[str, str]] = []
+        self.filled_text: list[tuple[str, str]] = []
         self.main_frame: object = object()
         self._closed_event: asyncio.Event = asyncio.Event()
         self._listeners: dict[str, list[Callable[[Page], object]]] = {}
@@ -112,6 +156,7 @@ class FakeTab:
         await self._context.run_goto_hook(self, url)
         self._require_open()
         self.url = url
+        self.goto_urls.append(url)
         self._title = f"Title:{url}"
         self._doc_id = None
 

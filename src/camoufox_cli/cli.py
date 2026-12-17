@@ -13,7 +13,7 @@ import typer
 from pydantic import ValidationError
 
 from . import operations as ops
-from .models import (
+from .protocol import (
     BackCommand,
     CheckCommand,
     ClickCommand,
@@ -733,22 +733,14 @@ def print_response(response: Response, json_mode: bool) -> None:
             print(resp_data.title)
         print(resp_data.url)
 
-    # `data` is model_dump() of an extra="allow" ResponseData, so its values are
-    # Any by design (free-form/extra keys); the reportAny here is expected.
     if has_snapshot:
         _print_snapshot(resp_data)
-    elif "text" in data:
-        print(data["text"])  # pyright: ignore[reportAny]
-    elif "result" in data:
-        v = data["result"]  # pyright: ignore[reportAny]
-        print(
-            "null"
-            if v is None
-            else json.dumps(v, ensure_ascii=False)
-            if not isinstance(v, str)
-            else v
-        )
-    elif data.get("closed"):
+    elif resp_data.text is not None:
+        print(resp_data.text)
+    elif resp_data.result is not None:
+        v = resp_data.result
+        print(json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else v)
+    elif resp_data.closed:
         pass  # silent
     elif resp_data.title is not None:
         print(resp_data.title)

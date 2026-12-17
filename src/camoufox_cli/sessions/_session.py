@@ -8,9 +8,8 @@ from collections.abc import Awaitable, Callable
 
 from playwright.async_api import BrowserContext, Page
 
-from .browser import BrowserRuntime
-from .launch_config import BrowserLaunchConfig
-from .observation import (
+from ..browser import BrowserLaunchConfig, BrowserRuntime
+from ..observation import (
     DEFAULT_SETTLE_CONFIG,
     ActionObservation,
     MonotonicClock,
@@ -19,7 +18,7 @@ from .observation import (
     SnapshotOutcome,
     TabObserver,
 )
-from .types import DEFAULT_SESSION, Tab
+from ..types import DEFAULT_SESSION, Tab
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +28,10 @@ _MAX_HISTORY: int = 200
 class Session:
     """Isolated handle owning Tabs, active Tab, refs, snapshots, and history.
 
-    A Standalone Session owns a dedicated ``BrowserRuntime``; a Tenant Session
-    borrows a Shared Browser while keeping its own Tab subset, active Tab,
-    ARIA refs, snapshot baselines, and navigation history strictly isolated.
+    A Standalone Session uses a dedicated ``BrowserRuntime``; a Tenant Session
+    uses a Shared Browser while keeping its own Tab subset, active Tab, ARIA
+    refs, snapshot baselines, and navigation history strictly isolated. Browser
+    teardown is owned by ``SessionRegistry``.
     """
 
     def __init__(
@@ -334,18 +334,7 @@ class Session:
         return await self.get_tabs()
 
     async def switch_to_tab(self, index: int) -> Page:
-        """Switch this Session's active Tab to ``index`` within its owned Tabs.
-
-        Side effects:
-            - Sets ``_active_tab`` to the target Tab and raises it in the
-              Browser window via ``target.bring_to_front()``.
-            - When switching to a *different* Tab than currently active, clears
-              indexed refs via the Tab observer (ARIA refs belong to the previous
-              Tab's DOM) and calls ``self.reset_history(target.url)`` so
-              back/forward history starts fresh at the newly active Tab.
-              Re-selecting the already active Tab still calls
-              ``bring_to_front()`` while preserving refs and history.
-        """
+        """Switch this Session's active Tab to ``index`` within its owned Tabs."""
         pages = self._require_live_tabs()
         if index < 0 or index >= len(pages):
             raise IndexError(f"Tab index {index} out of range (0-{len(pages) - 1})")
@@ -520,11 +509,3 @@ class Session:
             self.browser_id,
         )
         return url
-
-    async def close(self) -> None:
-        """Tear down this Session (closing its Standalone Browser if unshared)."""
-        if self.share is None:
-            self.clear_local_state()
-            await self.browser.close()
-        else:
-            await self.close_tabs()

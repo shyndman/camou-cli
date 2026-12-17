@@ -1,41 +1,14 @@
-"""Pydantic models for every trust boundary in the app.
+"""Wire command models and parameter validation."""
 
-Two domains live here because both parse data that originates outside the
-process and both need validation:
-
-* **Wire protocol** — ``Command`` / ``Response`` flow as JSON lines over the
-  unix socket between CLI and daemon. ``Command`` is a discriminated union on
-  ``action`` so a malformed or unknown command fails at the parse, not deep
-  inside a handler.
-* **Identity** — ``Identity`` / ``Config`` are persisted to ``camoufox-cli.json``
-  and reloaded on later launches. ``Config`` uses field aliases because its
-  Camoufox-facing keys contain colons (``canvas:aaOffset``), which are not valid
-  Python identifiers. Dump with ``by_alias=True, exclude_none=True`` to get the
-  exact dict Camoufox expects.
-
-In-process-only shapes (``Tab``, ``Flags``, ``ProxySettings``) are not here —
-see ``types.py``.
-"""
+from __future__ import annotations
 
 from enum import StrEnum
-from typing import Annotated, ClassVar, Literal
+from typing import Annotated, ClassVar, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
-from .launch_config import BrowserLaunchConfig
-from .types import (
-    DEFAULT_IDLE_TIMEOUT,
-    DEFAULT_SESSION,
-    Tab,
-)
-
-# ===========================================================================
-# Wire protocol — commands
-# ===========================================================================
-#
-# Each command is ``{id, action, params}``. Per-action param models forbid
-# extra keys so CLI/daemon drift surfaces immediately. ``id`` is the
-# request id echoed back on the response.
+from ..browser import BrowserLaunchConfig
+from ..types import DEFAULT_IDLE_TIMEOUT, DEFAULT_SESSION
 
 
 class _Params(BaseModel):
@@ -67,7 +40,7 @@ class SessionCommandBase(_Command):
 
 
 class OpenParams(_Params):
-    url: str
+    url: str = Field(min_length=1)
     headless: bool | None = None
     timeout: float = Field(default=DEFAULT_IDLE_TIMEOUT, ge=0)
     persistent: str | None = None
@@ -140,7 +113,7 @@ class SnapshotCommand(SessionCommandBase):
 
 
 class RefParams(_Params):
-    ref: str
+    ref: str = Field(min_length=1)
 
 
 class ClickCommand(SessionCommandBase):
@@ -159,7 +132,7 @@ class HoverCommand(SessionCommandBase):
 
 
 class RefTextParams(_Params):
-    ref: str
+    ref: str = Field(min_length=1)
     text: str
     humanize: bool = True
     wpm: float = 60.0
@@ -176,7 +149,7 @@ class TypeCommand(SessionCommandBase):
 
 
 class SelectParams(_Params):
-    ref: str
+    ref: str = Field(min_length=1)
     value: str
 
 
@@ -186,7 +159,7 @@ class SelectCommand(SessionCommandBase):
 
 
 class PressParams(_Params):
-    key: str
+    key: str = Field(min_length=1)
 
 
 class PressCommand(SessionCommandBase):
@@ -198,7 +171,7 @@ class PressCommand(SessionCommandBase):
 
 
 class TextParams(_Params):
-    target: str
+    target: str = Field(min_length=1)
 
 
 class TextCommand(SessionCommandBase):
@@ -207,7 +180,7 @@ class TextCommand(SessionCommandBase):
 
 
 class EvalParams(_Params):
-    expression: str
+    expression: str = Field(min_length=1)
 
 
 class EvalCommand(SessionCommandBase):
@@ -226,7 +199,7 @@ class ScreenshotCommand(SessionCommandBase):
 
 
 class PathParams(_Params):
-    path: str
+    path: str = Field(min_length=1)
 
 
 class PdfCommand(SessionCommandBase):
@@ -261,6 +234,12 @@ class WaitParams(_Params):
     selector: str | None = None
     url: str | None = None
 
+    @model_validator(mode="after")
+    def _require_wait_target(self) -> Self:
+        if self.ms is None and not self.ref and not self.selector and not self.url:
+            raise ValueError("wait requires ms, ref, selector, or url parameter")
+        return self
+
 
 class WaitCommand(SessionCommandBase):
     action: Literal["wait"] = "wait"
@@ -289,16 +268,7 @@ class CloseTabCommand(SessionCommandBase):
     params: _NoParams = _NoParams()
 
 
-# --- Install / sessions ----------------------------------------------------
-
-
-class InstallParams(_Params):
-    with_deps: bool = False
-
-
-class InstallCommand(_Command):
-    action: Literal["install"] = "install"
-    params: InstallParams = InstallParams()
+# --- Daemon-level queries --------------------------------------------------
 
 
 class SessionsCommand(_Command):
@@ -313,13 +283,19 @@ class CookiesParams(_Params):
     op: Literal["list", "export", "import"] = "list"
     path: str | None = None
 
+    @model_validator(mode="after")
+    def _require_path_for_file_ops(self) -> Self:
+        if self.op in ("export", "import") and not self.path:
+            raise ValueError(f"Missing 'path' parameter for {self.op}")
+        return self
+
 
 class CookiesCommand(SessionCommandBase):
     action: Literal["cookies"] = "cookies"
     params: CookiesParams = CookiesParams()
 
 
-# --- The discriminated union ----------------------------------------------
+# --- Discriminated unions --------------------------------------------------
 
 SessionCommand = Annotated[
     OpenCommand
@@ -351,149 +327,8 @@ SessionCommand = Annotated[
 ]
 
 Command = Annotated[
-    SessionCommand | InstallCommand | SessionsCommand,
+    SessionCommand | SessionsCommand,
     Field(discriminator="action"),
 ]
 
 command_adapter: TypeAdapter[Command] = TypeAdapter(Command)
-
-
-# ===========================================================================
-# Wire protocol — responses
-# ===========================================================================
-
-
-class SessionInfo(BaseModel):
-    """Wire representation of one active Session returned by ``sessions``."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    name: str
-    browser: str
-    shared: bool
-
-
-class ResponseData(BaseModel):
-    """The ``data`` payload of an ok response.
-
-    Every key is optional — each command fills only the subset it produces.
-    ``extra="allow"`` keeps round-trip fidelity for free-form payloads
-    (``eval`` results, raw cookie dicts) without enumerating them.
-    """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="allow")
-
-    url: str | None = None
-    title: str | None = None
-    snapshot: str | None = None
-    snapshot_diff: str | None = None
-    snapshot_unchanged: bool | None = None
-    snapshot_path: str | None = None
-    text: str | None = None
-    result: JsonValue = None
-    path: str | None = None
-    base64: str | None = None
-    closed: bool | None = None
-    count: int | None = None
-    tabs: list[Tab] | None = None
-    sessions: list[SessionInfo] | None = None
-    cookies: list[dict[str, JsonValue]] | None = None
-
-
-class OkResponse(BaseModel):
-    id: str
-    success: Literal[True] = True
-    data: ResponseData | None = None
-
-
-class ErrorResponse(BaseModel):
-    id: str
-    success: Literal[False] = False
-    error: str
-
-
-Response = Annotated[
-    OkResponse | ErrorResponse,
-    Field(discriminator="success"),
-]
-
-response_adapter: TypeAdapter[Response] = TypeAdapter(Response)
-
-
-# ===========================================================================
-# Identity (persisted to camoufox-cli.json)
-# ===========================================================================
-
-IDENTITY_FILENAME = "camoufox-cli.json"
-IDENTITY_VERSION = 1
-
-
-class Geo(BaseModel):
-    """Proxy-derived geolocation. Feeds ``Config`` via ``_merge_geo``."""
-
-    timezone: str
-    latitude: float
-    longitude: float
-    accuracy: float | None = None
-
-
-class Config(BaseModel):
-    """Camoufox ``config`` kwarg, also persisted inside the identity file.
-
-    Field names are Python-legal; the colon-bearing wire keys are aliases.
-    ``populate_by_name=True`` lets us construct with either; ``extra="allow"``
-    preserves any Camoufox config keys we don't model. Serialize for Camoufox /
-    disk with ``model_dump(by_alias=True, exclude_none=True)``.
-    """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(
-        populate_by_name=True, extra="allow"
-    )
-
-    canvas_aa_offset: int | None = Field(
-        default=None,
-        validation_alias="canvas:aaOffset",
-        serialization_alias="canvas:aaOffset",
-    )
-    canvas_aa_cap_offset: bool | None = Field(
-        default=None,
-        validation_alias="canvas:aaCapOffset",
-        serialization_alias="canvas:aaCapOffset",
-    )
-    fonts_spacing_seed: int | None = Field(
-        default=None,
-        validation_alias="fonts:spacing_seed",
-        serialization_alias="fonts:spacing_seed",
-    )
-    timezone: str | None = None
-    geolocation_latitude: float | None = Field(
-        default=None,
-        validation_alias="geolocation:latitude",
-        serialization_alias="geolocation:latitude",
-    )
-    geolocation_longitude: float | None = Field(
-        default=None,
-        validation_alias="geolocation:longitude",
-        serialization_alias="geolocation:longitude",
-    )
-    geolocation_accuracy: float | None = Field(
-        default=None,
-        validation_alias="geolocation:accuracy",
-        serialization_alias="geolocation:accuracy",
-    )
-
-
-class Identity(BaseModel):
-    """Frozen device identity for a ``--persistent`` directory."""
-
-    version: int = IDENTITY_VERSION
-    created_at: str
-    os: str
-    locale: str | None = None
-    # fpgen fingerprint dict from camoufox.fingerprints.generate_fingerprint().
-    # Opaque to us — persisted as JSON and passed straight back to Camoufox.
-    fingerprint: dict[str, JsonValue]
-    config: Config = Field(default_factory=Config)
-
-
-_ = ResponseData.model_rebuild()

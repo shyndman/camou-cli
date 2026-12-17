@@ -15,7 +15,7 @@ from typing import cast, override
 import pytest
 from playwright.async_api import Page
 
-from camoufox_cli.models import (
+from camoufox_cli.protocol import (
     ErrorResponse,
     OkResponse,
     Response,
@@ -562,7 +562,7 @@ class TestE2E:
                     },
                 )
             ).success
-            shared_ctx = server.registry._shared_browsers["pool"].browser.get_context()
+            shared_ctx = server.registry._browsers["pool"].browser.get_context()
             assert len(shared_ctx.pages) == 1
 
             # 2. Second Tenant Session joins same Shared Browser.
@@ -891,7 +891,7 @@ class TestE2E:
 
             assert sessions == expected
             assert thread.is_alive()
-            shared_ctx = server.registry._shared_browsers["pool"].browser.get_context()
+            shared_ctx = server.registry._browsers["pool"].browser.get_context()
             assert len(shared_ctx.pages) == 1
             assert (
                 data(
@@ -1046,7 +1046,9 @@ async def _await_injected_tabs(
 
 
 def _session_page(server: DaemonServer, session_name: str) -> Page:
-    return server.registry._sessions[session_name].session.get_page()
+    found = server.registry._find_session(session_name)
+    assert found is not None
+    return found[1].session.get_page()
 
 
 async def _close_popup_via_js(page: Page, *, timeout_s: float = 2.0) -> None:
@@ -1307,9 +1309,7 @@ class TestDynamicTabLifecycleE2E:
 
                 assert sessions == expected
                 assert not daemon_task.done()
-                shared_ctx = server.registry._shared_browsers[
-                    "pool"
-                ].browser.get_context()
+                shared_ctx = server.registry._browsers["pool"].browser.get_context()
                 assert len(shared_ctx.pages) == 1
                 w2_alive = data(
                     await _send_async_command(
