@@ -1,4 +1,11 @@
-"""Proxy URL parsing and re-encoding for Browser launches."""
+"""Proxy URL handling for ``--proxy`` Browser launches and proxy GeoIP lookups.
+
+Translates user-supplied ``http://`` and ``https://`` proxy URLs (including
+percent-encoded credentials) into Playwright's native ``proxy`` launch dict so
+authentication stays scoped to the proxy tunnel rather than leaking via
+context-wide headers, and rebuilds normalized authenticated URLs when
+persistent identities resolve GeoIP through the proxy.
+"""
 
 from __future__ import annotations
 
