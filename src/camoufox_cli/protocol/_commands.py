@@ -297,14 +297,13 @@ class CookiesCommand(SessionCommandBase):
 
 # --- Discriminated unions --------------------------------------------------
 
-SessionCommand = Annotated[
+SessionActionCommand = Annotated[
     OpenCommand
     | BackCommand
     | ForwardCommand
     | ReloadCommand
     | UrlCommand
     | TitleCommand
-    | CloseCommand
     | SnapshotCommand
     | ClickCommand
     | FillCommand
@@ -323,6 +322,11 @@ SessionCommand = Annotated[
     | SwitchCommand
     | CloseTabCommand
     | CookiesCommand,
+    Field(discriminator="action"),
+]
+
+SessionCommand = Annotated[
+    SessionActionCommand | CloseCommand,
     Field(discriminator="action"),
 ]
 

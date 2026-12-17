@@ -27,7 +27,7 @@ from ..protocol import (
     OpenCommand,
     Response,
     ResponseData,
-    SessionCommand,
+    SessionActionCommand,
     SessionCommandBase,
     SessionInfo,
     SessionsCommand,
@@ -110,8 +110,6 @@ class _SessionEntry:
 class _ManagedBrowser:
     """One active or launching Browser (exclusive or Shared) and its Sessions."""
 
-    browser_id: str
-    shared: bool
     browser: BrowserRuntime
     sessions: dict[str, _SessionEntry] = field(default_factory=dict)
 
@@ -189,8 +187,8 @@ class SessionRegistry:
         running = [
             SessionInfo(
                 name=entry.session.name,
-                browser=managed.browser_id,
-                shared=managed.shared,
+                browser=managed.browser.browser_id,
+                shared=managed.browser.shared,
             )
             for managed in self._browsers.values()
             for entry in managed.sessions.values()
@@ -216,8 +214,8 @@ class SessionRegistry:
                 logger.info(
                     "Closing session=%s browser=%s shared=%s during daemon shutdown",
                     entry.session.name,
-                    managed.browser_id,
-                    managed.shared,
+                    managed.browser.browser_id,
+                    managed.browser.shared,
                 )
                 entry.session.clear_local_state()
             await managed.browser.close()
@@ -245,7 +243,7 @@ class SessionRegistry:
             )
 
         session_browser = self._browsers.get(cmd.session)
-        if session_browser is not None and session_browser.shared:
+        if session_browser is not None and session_browser.browser.shared:
             return (
                 f"'{cmd.session}' is an active Shared Browser and cannot be "
                 + "used as a Session name."
@@ -253,7 +251,7 @@ class SessionRegistry:
 
         if cmd.share is not None:
             share_browser = self._browsers.get(cmd.share)
-            if share_browser is not None and not share_browser.shared:
+            if share_browser is not None and not share_browser.browser.shared:
                 return (
                     f"'{cmd.share}' is an active Standalone Session and cannot "
                     + "be shared."
@@ -266,15 +264,16 @@ class SessionRegistry:
 
         existing = self._find_session(cmd.session)
         if existing is not None and cmd.share is not None:
-            if not existing.browser.shared:
+            if not existing.browser.browser.shared:
                 return (
                     f"Session '{cmd.session}' is an active Standalone Session "
                     + f"and cannot attach to Shared Browser '{cmd.share}'."
                 )
-            if existing.browser.browser_id != cmd.share:
+            if existing.browser.browser.browser_id != cmd.share:
                 return (
                     f"Session '{cmd.session}' is already attached to Shared "
-                    + f"Browser '{existing.browser.browser_id}', not '{cmd.share}'."
+                    + f"Browser '{existing.browser.browser.browser_id}', "
+                    + f"not '{cmd.share}'."
                 )
 
         return None
@@ -294,11 +293,7 @@ class SessionRegistry:
                 shared=shared,
                 browser_launcher=self._browser_launcher,
             )
-            managed = _ManagedBrowser(
-                browser_id=browser_id,
-                shared=shared,
-                browser=browser,
-            )
+            managed = _ManagedBrowser(browser=browser)
             self._browsers[browser_id] = managed
             if shared:
                 logger.info("Created Shared Browser entry browser=%s", browser_id)
@@ -320,8 +315,8 @@ class SessionRegistry:
         logger.info(
             "Created Session state session=%s browser=%s shared=%s (timeout_s=%ss)",
             session.name,
-            managed.browser_id,
-            managed.shared,
+            managed.browser.browser_id,
+            managed.browser.shared,
             entry.timeout_s,
         )
         return entry
@@ -382,7 +377,7 @@ class SessionRegistry:
         self._maybe_drain("last Browser closed")
         return ok_response(cmd.id, ResponseData(closed=True))
 
-    async def _handle_session_command(self, cmd: SessionCommand) -> Response:
+    async def _handle_session_command(self, cmd: SessionActionCommand) -> Response:
         """Execute an action on an active Session under its per-Session lock."""
         ns_error = self._validate_namespace(cmd)
         if ns_error is not None:
@@ -440,22 +435,20 @@ class SessionRegistry:
         if managed.sessions.get(session.name) is entry:
             _ = managed.sessions.pop(session.name, None)
 
+        browser_id = managed.browser.browser_id
         if not managed.sessions:
             await managed.browser.close()
-            if (
-                not managed.sessions
-                and self._browsers.get(managed.browser_id) is managed
-            ):
-                _ = self._browsers.pop(managed.browser_id, None)
+            if not managed.sessions and self._browsers.get(browser_id) is managed:
+                _ = self._browsers.pop(browser_id, None)
 
-        remaining_browser = self._browsers.get(managed.browser_id)
+        remaining_browser = self._browsers.get(browser_id)
         remaining_sessions = sum(len(b.sessions) for b in self._browsers.values())
         logger.info(
             "Closed session=%s browser=%s shared=%s reason=%s "
             + "(remaining_on_browser=%d, remaining_sessions=%d)",
             session.name,
-            managed.browser_id,
-            managed.shared,
+            browser_id,
+            managed.browser.shared,
             reason,
             len(remaining_browser.sessions) if remaining_browser is not None else 0,
             remaining_sessions,
@@ -548,7 +541,7 @@ class SessionRegistry:
             _ = self._startup_timer.arm()
 
 
-def _not_launched_error(cmd: SessionCommand) -> ErrorResponse:
+def _not_launched_error(cmd: SessionActionCommand) -> ErrorResponse:
     """Build the error returned when a Session command arrives before ``open``."""
     return error_response(
         cmd.id,
