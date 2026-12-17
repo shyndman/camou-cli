@@ -1,0 +1,2 @@
+enable = ["subject", "imperative"]
+max-subject-length = 100
