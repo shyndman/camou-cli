@@ -22,6 +22,7 @@ from .foundation.runtime_guard import (
 )
 from .observation import DEFAULT_SETTLE_CONFIG, SettleConfig
 from .protocol import (
+    MAX_COMMAND_LINE_BYTES,
     ErrorResponse,
     Response,
     decode_command_line,
@@ -105,7 +106,9 @@ class DaemonServer:
                 return False
 
             _ = stack.push_async_callback(self.registry.shutdown_all)
-            server = await guard.bind_unix_server(self._handle_connection)
+            server = await guard.bind_unix_server(
+                self._handle_connection, limit=MAX_COMMAND_LINE_BYTES
+            )
             _ = stack.push_async_callback(_close_unix_server, server)
             if install_signals:
                 _ = stack.enter_context(self._signal_handlers(loop))

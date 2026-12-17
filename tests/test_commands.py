@@ -389,13 +389,18 @@ class _PostSettlePage:
         return None
 
 
+class _SinglePageContext:
+    def __init__(self, page: _PostSettlePage) -> None:
+        self.pages: list[_PostSettlePage] = [page]
+
+
 class _SinglePageLaunchedBrowser:
     def __init__(self, page: _PostSettlePage) -> None:
-        self._page: _PostSettlePage = page
+        self._context: _SinglePageContext = _SinglePageContext(page)
 
     @property
     def context(self) -> BrowserContext:
-        return cast(BrowserContext, object())
+        return cast(BrowserContext, cast(object, self._context))
 
     async def close(self) -> None:
         pass
@@ -466,7 +471,9 @@ class TestPostSettleMetadataUpdates:
             assert open_resp.data is not None
             assert open_resp.data.url == "https://redirected.test"
             assert open_resp.data.title == "Redirected"
-            assert page.title_calls == 1
+            # First open also populates initial tabs via tab-change injection.
+            after_first_open = page.title_calls
+            assert after_first_open == 2
             assert session._history == ["https://redirected.test"]
 
             second_resp = await execute(
@@ -478,7 +485,7 @@ class TestPostSettleMetadataUpdates:
                 },
             )
             assert isinstance(second_resp, OkResponse)
-            assert page.title_calls == 2
+            assert page.title_calls == after_first_open + 1
             assert session._history == [
                 "https://redirected.test",
                 "https://second.test",
@@ -491,7 +498,7 @@ class TestPostSettleMetadataUpdates:
             assert back_resp.data is not None
             assert back_resp.data.url == "https://redirected.test"
             assert back_resp.data.title == "Redirected"
-            assert page.title_calls == 3
+            assert page.title_calls == after_first_open + 2
             assert session._history == [
                 "https://redirected.test",
                 "https://second.test",
@@ -504,7 +511,7 @@ class TestPostSettleMetadataUpdates:
             assert fwd_resp.data is not None
             assert fwd_resp.data.url == "https://second.test"
             assert fwd_resp.data.title == "Second"
-            assert page.title_calls == 4
+            assert page.title_calls == after_first_open + 3
         finally:
             session.clear_local_state()
 

@@ -154,3 +154,13 @@ class BrowserLaunchConfig(BaseModel):
             and check.requested is not None
             and check.requested != check.current
         ]
+
+
+def parse_locale_kwarg(locale: str | None) -> str | list[str] | None:
+    """Normalize a comma-separated locale string for ``AsyncCamoufox(locale=...)``."""
+    if not locale:
+        return None
+    parts = [part.strip() for part in locale.split(",") if part.strip()]
+    if not parts:
+        return None
+    return parts if len(parts) > 1 else parts[0]

@@ -52,7 +52,6 @@ from ._commands import (
     UrlCommand,
     WaitCommand,
     WaitParams,
-    command_adapter,
 )
 from ._responses import (
     ErrorResponse,
@@ -62,7 +61,6 @@ from ._responses import (
     SessionInfo,
     error_response,
     ok_response,
-    response_adapter,
 )
 
 __all__ = [
@@ -116,12 +114,10 @@ __all__ = [
     "UrlCommand",
     "WaitCommand",
     "WaitParams",
-    "command_adapter",
     "decode_command_line",
     "decode_response",
     "encode_command",
     "encode_response",
     "error_response",
     "ok_response",
-    "response_adapter",
 ]

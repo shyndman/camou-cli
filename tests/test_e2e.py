@@ -21,7 +21,7 @@ from camoufox_cli.protocol import (
     Response,
     ResponseData,
     SessionInfo,
-    response_adapter,
+    decode_response,
 )
 from camoufox_cli.server import DaemonServer
 from camoufox_cli.types import Tab, resolve_runtime_paths
@@ -43,7 +43,7 @@ def send_command(sock_path: str, cmd: dict[str, object]) -> Response:
         if b"\n" in data:
             break
     s.close()
-    return response_adapter.validate_json(data.decode().strip())
+    return decode_response(data.decode().strip())
 
 
 def wait_for_socket(path: str, timeout: float = 10.0) -> None:
@@ -937,7 +937,7 @@ async def _send_async_command(sock_path: str, command: dict[str, object]) -> Res
         writer.write((json.dumps(command) + "\n").encode("utf-8"))
         await writer.drain()
         raw = await reader.readuntil(b"\n")
-        return response_adapter.validate_json(raw.decode("utf-8").strip())
+        return decode_response(raw.decode("utf-8").strip())
     finally:
         writer.close()
         await writer.wait_closed()
@@ -1048,7 +1048,7 @@ async def _await_injected_tabs(
 def _session_page(server: DaemonServer, session_name: str) -> Page:
     found = server.registry._find_session(session_name)
     assert found is not None
-    return found[1].session.get_page()
+    return found.entry.session.get_page()
 
 
 async def _close_popup_via_js(page: Page, *, timeout_s: float = 2.0) -> None:

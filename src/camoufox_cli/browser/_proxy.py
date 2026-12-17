@@ -1,4 +1,4 @@
-"""Proxy URL parsing/re-encoding and locale normalization for Browser launches."""
+"""Proxy URL parsing and re-encoding for Browser launches."""
 
 from __future__ import annotations
 
@@ -54,13 +54,3 @@ def format_proxy_url_with_auth(proxy_url: str) -> str:
         password = quote(settings.get("password", ""), safe="")
         return f"{parsed.scheme}://{user}:{password}@{parsed.netloc}"
     return settings["server"]
-
-
-def parse_locale_kwarg(locale: str | None) -> str | list[str] | None:
-    """Normalize a comma-separated locale string for ``AsyncCamoufox(locale=...)``."""
-    if not locale:
-        return None
-    parts = [part.strip() for part in locale.split(",") if part.strip()]
-    if not parts:
-        return None
-    return parts if len(parts) > 1 else parts[0]
