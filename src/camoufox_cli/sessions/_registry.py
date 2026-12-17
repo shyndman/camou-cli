@@ -1,12 +1,8 @@
 """Daemon Session and Shared Browser registry, lifecycle, and idle reaping.
 
-This module owns the live in-memory domain objects hosted by the daemon:
-- Standalone Sessions (1 Session : 1 exclusive ``BrowserRuntime``)
-- ``SharedBrowser`` entries (1 shared ``BrowserRuntime`` : N Tenant Sessions)
-- ``HostedSession`` wrappers pairing each ``Session`` with its per-Session
-  command serialization lock and event-driven ``IdleTimer``
-- Explicit ``DaemonPhase`` transitions governing auto-shutdown once the last
-  Browser closes or when startup idles out before any Browser launches.
+Owns a single authoritative table of active Browsers (both exclusive Browsers
+for Standalone Sessions and Shared Browsers hosting peer Tenant Sessions) and
+routes every teardown path through one detach-and-close-when-empty flow.
 """
 
 from __future__ import annotations
@@ -17,13 +13,16 @@ from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from enum import Enum
 
-from .browser import DEFAULT_BROWSER_LAUNCHER, BrowserLauncher, BrowserRuntime
-from .commands import execute_command
-from .models import (
+from ..browser import (
+    DEFAULT_BROWSER_LAUNCHER,
+    BrowserLauncher,
+    BrowserRuntime,
+)
+from ..observation import DEFAULT_SETTLE_CONFIG, SettleConfig
+from ..protocol import (
     CloseCommand,
     Command,
     ErrorResponse,
-    InstallCommand,
     OkResponse,
     OpenCommand,
     Response,
@@ -32,10 +31,11 @@ from .models import (
     SessionCommandBase,
     SessionInfo,
     SessionsCommand,
+    error_response,
+    ok_response,
 )
-from .observation import DEFAULT_SETTLE_CONFIG, SettleConfig
-from .protocol import error_response, ok_response
-from .session import Session
+from ._actions import execute_action
+from ._session import Session
 
 logger = logging.getLogger(__name__)
 
@@ -51,10 +51,10 @@ class DaemonPhase(Enum):
 class IdleTimer:
     """One-shot ``loop.call_later`` timer with generation-token cancellation.
 
-    Using a monotonically increasing generation counter prevents a subtle race
-    where an already-scheduled callback reaches the event loop just as a new
-    command acquires ``command_lock`` and calls ``cancel()``: the stale
-    callback sees a generation mismatch and becomes a no-op.
+    Using a monotonically increasing generation counter prevents a race where
+    an already-scheduled callback reaches the event loop just as a new command
+    acquires ``command_lock`` and calls ``cancel()``: the stale callback sees
+    a generation mismatch and becomes a no-op.
     """
 
     def __init__(self, timeout_s: float, on_expire: Callable[[int], None]) -> None:
@@ -91,18 +91,12 @@ class IdleTimer:
 
 
 @dataclass
-class HostedSession:
-    """Per-Session state hosted inside the daemon registry.
-
-    Owns its execution lock and idle timer so commands on the same Session
-    never race with each other or with idle reaping, while allowing commands
-    across different Sessions (including peers on one Shared Browser) to run
-    concurrently.
-    """
+class _HostedSession:
+    """Per-Session state hosted inside a managed Browser."""
 
     session: Session
     timeout_s: float
-    on_idle: Callable[[HostedSession, int], None]
+    on_idle: Callable[[_HostedSession, int], None]
     command_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     idle_timer: IdleTimer = field(init=False)
 
@@ -128,32 +122,13 @@ class HostedSession:
 
 
 @dataclass
-class SharedBrowser:
-    """Active or launching Shared Browser and its attached Tenant Sessions."""
+class _ManagedBrowser:
+    """One active or launching Browser (exclusive or Shared) and its Sessions."""
 
-    name: str
+    browser_id: str
+    shared: bool
     browser: BrowserRuntime
-    tenants: dict[str, HostedSession] = field(default_factory=dict)
-
-
-async def _inject_tab_changes(session: Session, response: Response) -> None:
-    """Attach updated owned Tab metadata when the Session's Tab set changed.
-
-    Always advances the Session's Tab signature on successful commands (even
-    when the handler already populated ``response.data.tabs``, such as ``tabs``
-    or ``new-tab``) so subsequent commands only emit diffs.
-    """
-    if not isinstance(response, OkResponse):
-        return
-
-    changed_tabs = await session.tabs_if_changed()
-    if changed_tabs is None:
-        return
-
-    if response.data is None:
-        response.data = ResponseData()
-    if response.data.tabs is None:
-        response.data.tabs = changed_tabs
+    sessions: dict[str, _HostedSession] = field(default_factory=dict)
 
 
 class SessionRegistry:
@@ -164,25 +139,25 @@ class SessionRegistry:
         *,
         default_timeout_s: float,
         on_shutdown: Callable[[str], None],
-        browser_launcher: BrowserLauncher | None = None,
+        browser_launcher: BrowserLauncher = DEFAULT_BROWSER_LAUNCHER,
         settle_config: SettleConfig = DEFAULT_SETTLE_CONFIG,
     ) -> None:
         self.default_timeout_s: float = default_timeout_s
         self._on_shutdown: Callable[[str], None] = on_shutdown
-        self._browser_launcher: BrowserLauncher = (
-            browser_launcher
-            if browser_launcher is not None
-            else DEFAULT_BROWSER_LAUNCHER
-        )
+        self._browser_launcher: BrowserLauncher = browser_launcher
         self._settle_config: SettleConfig = settle_config
-        self._sessions: dict[str, HostedSession] = {}
-        self._shared_browsers: dict[str, SharedBrowser] = {}
+        self._browsers: dict[str, _ManagedBrowser] = {}
         self._phase: DaemonPhase = DaemonPhase.AWAITING_FIRST_BROWSER
         self._background_tasks: set[asyncio.Task[None]] = set()
         self._startup_timer: IdleTimer = IdleTimer(
             default_timeout_s, self._on_startup_idle_expired
         )
         self._started: bool = False
+
+    @property
+    def has_browsers(self) -> bool:
+        """Whether any Browser (Standalone or Shared) is currently tracked."""
+        return bool(self._browsers)
 
     def start(self) -> None:
         """Arm the initial startup-idle timer once the socket begins serving."""
@@ -195,8 +170,7 @@ class SessionRegistry:
         if (
             self._started
             and self._phase is DaemonPhase.AWAITING_FIRST_BROWSER
-            and not self._sessions
-            and not self._shared_browsers
+            and not self._browsers
         ):
             _ = self._startup_timer.arm()
 
@@ -212,8 +186,6 @@ class SessionRegistry:
 
         if isinstance(cmd, SessionsCommand):
             return ok_response(cmd.id, ResponseData(sessions=self.active_sessions()))
-        if isinstance(cmd, InstallCommand):
-            return error_response(cmd.id, f"Unknown action: {cmd.action}")
         if isinstance(cmd, OpenCommand):
             return await self._handle_open(cmd)
         if isinstance(cmd, CloseCommand):
@@ -222,14 +194,19 @@ class SessionRegistry:
 
     def active_sessions(self) -> list[SessionInfo]:
         """Return sorted metadata for all Sessions with a running Browser/Tab."""
+        running = [
+            hosted
+            for entry in self._browsers.values()
+            for hosted in entry.sessions.values()
+            if hosted.session.is_running
+        ]
         return [
             SessionInfo(
                 name=hosted.name,
                 browser=hosted.browser_id,
                 shared=hosted.share is not None,
             )
-            for hosted in sorted(self._sessions.values(), key=lambda s: s.name)
-            if hosted.session.is_running
+            for hosted in sorted(running, key=lambda s: s.name)
         ]
 
     async def shutdown_all(self) -> None:
@@ -244,23 +221,32 @@ class SessionRegistry:
             _ = await asyncio.gather(*tasks, return_exceptions=True)
         self._background_tasks.clear()
 
-        for hosted in list(self._sessions.values()):
-            hosted.idle_timer.cancel()
-            logger.info(
-                "Closing session=%s browser=%s shared=%s during daemon shutdown",
-                hosted.name,
-                hosted.browser_id,
-                hosted.share is not None,
-            )
-            hosted.session.clear_local_state()
-            if hosted.share is None:
-                await hosted.session.browser.close()
-
-        for entry in list(self._shared_browsers.values()):
+        for entry in list(self._browsers.values()):
+            for hosted in list(entry.sessions.values()):
+                hosted.idle_timer.cancel()
+                logger.info(
+                    "Closing session=%s browser=%s shared=%s during daemon shutdown",
+                    hosted.name,
+                    hosted.browser_id,
+                    entry.shared,
+                )
+                hosted.session.clear_local_state()
             await entry.browser.close()
 
-        self._sessions.clear()
-        self._shared_browsers.clear()
+        self._browsers.clear()
+
+    def _find_session(self, name: str) -> tuple[_ManagedBrowser, _HostedSession] | None:
+        """Locate ``name`` across all tracked Browsers."""
+        for entry in self._browsers.values():
+            hosted = entry.sessions.get(name)
+            if hosted is not None:
+                return entry, hosted
+
+        return None
+
+    def _is_registered(self, hosted: _HostedSession) -> bool:
+        entry = self._browsers.get(hosted.browser_id)
+        return entry is not None and entry.sessions.get(hosted.name) is hosted
 
     def _validate_namespace(self, cmd: SessionCommandBase) -> str | None:
         """Enforce the flat Session / Shared Browser namespace and share bindings."""
@@ -269,88 +255,86 @@ class SessionRegistry:
                 f"Session and Shared Browser cannot use the same name '{cmd.session}'."
             )
 
-        if cmd.session in self._shared_browsers:
+        session_browser = self._browsers.get(cmd.session)
+        if session_browser is not None and session_browser.shared:
             return (
                 f"'{cmd.session}' is an active Shared Browser and cannot be "
                 + "used as a Session name."
             )
 
-        if cmd.share is not None and cmd.share in self._sessions:
-            target = self._sessions[cmd.share]
-            if target.share is None:
+        if cmd.share is not None:
+            share_browser = self._browsers.get(cmd.share)
+            if share_browser is not None and not share_browser.shared:
                 return (
                     f"'{cmd.share}' is an active Standalone Session and cannot "
                     + "be shared."
                 )
-            return (
-                f"'{cmd.share}' is an active Tenant Session and cannot be used "
-                + "as a Shared Browser name."
-            )
+            existing_share_session = self._find_session(cmd.share)
+            if existing_share_session is not None:
+                return (
+                    f"'{cmd.share}' is an active Tenant Session and cannot be used "
+                    + "as a Shared Browser name."
+                )
 
-        existing = self._sessions.get(cmd.session)
+        existing = self._find_session(cmd.session)
         if existing is not None and cmd.share is not None:
-            if existing.share is None:
+            existing_entry, _ = existing
+            if not existing_entry.shared:
                 return (
                     f"Session '{cmd.session}' is an active Standalone Session "
                     + f"and cannot attach to Shared Browser '{cmd.share}'."
                 )
-            if existing.share != cmd.share:
+            if existing_entry.browser_id != cmd.share:
                 return (
                     f"Session '{cmd.session}' is already attached to Shared "
-                    + f"Browser '{existing.share}', not '{cmd.share}'."
+                    + f"Browser '{existing_entry.browser_id}', not '{cmd.share}'."
                 )
 
         return None
 
-    def _get_or_create_session(self, cmd: OpenCommand) -> HostedSession:
-        """Return an existing ``HostedSession`` or register a new one."""
-        hosted = self._sessions.get(cmd.session)
-        if hosted is not None:
-            return hosted
+    def _get_or_create_session(self, cmd: OpenCommand) -> _HostedSession:
+        """Return an existing hosted Session or register a new one on its Browser."""
+        existing = self._find_session(cmd.session)
+        if existing is not None:
+            return existing[1]
 
-        if cmd.share is None:
+        browser_id = cmd.share if cmd.share is not None else cmd.session
+        shared = cmd.share is not None
+        entry = self._browsers.get(browser_id)
+        if entry is None:
             browser = BrowserRuntime(
-                browser_id=cmd.session,
-                shared=False,
+                browser_id=browser_id,
+                shared=shared,
                 browser_launcher=self._browser_launcher,
             )
-            entry: SharedBrowser | None = None
-        else:
-            entry = self._shared_browsers.get(cmd.share)
-            if entry is None:
-                browser = BrowserRuntime(
-                    browser_id=cmd.share,
-                    shared=True,
-                    browser_launcher=self._browser_launcher,
-                )
-                entry = SharedBrowser(name=cmd.share, browser=browser)
-                self._shared_browsers[cmd.share] = entry
-                logger.info("Created Shared Browser entry browser=%s", cmd.share)
-            else:
-                browser = entry.browser
+            entry = _ManagedBrowser(
+                browser_id=browser_id,
+                shared=shared,
+                browser=browser,
+            )
+            self._browsers[browser_id] = entry
+            if shared:
+                logger.info("Created Shared Browser entry browser=%s", browser_id)
 
         session = Session(
             name=cmd.session,
-            browser=browser,
+            browser=entry.browser,
             share=cmd.share,
             settle_config=self._settle_config,
             on_last_tab_closed=self._on_session_last_tab_closed,
         )
-
-        hosted = HostedSession(
+        hosted = _HostedSession(
             session=session,
             timeout_s=cmd.params.timeout,
             on_idle=self._schedule_reap,
         )
-        self._sessions[cmd.session] = hosted
-        if entry is not None:
-            entry.tenants[cmd.session] = hosted
+        entry.sessions[cmd.session] = hosted
 
         logger.info(
             "Created Session state session=%s browser=%s shared=%s (timeout_s=%ss)",
             hosted.name,
             hosted.browser_id,
-            hosted.share is not None,
+            shared,
             hosted.timeout_s,
         )
         return hosted
@@ -366,32 +350,30 @@ class SessionRegistry:
             async with hosted.command_lock:
                 # Another coroutine may have torn down or replaced this entry
                 # while we awaited command_lock; loop to re-register cleanly.
-                if self._sessions.get(cmd.session) is not hosted:
+                if not self._is_registered(hosted):
                     continue
-
-                ns_error = self._validate_namespace(cmd)
-                if ns_error is not None:
-                    return error_response(cmd.id, ns_error)
 
                 return await self._execute_locked_open(hosted, cmd)
 
     async def _execute_locked_open(
-        self, hosted: HostedSession, cmd: OpenCommand
+        self, hosted: _HostedSession, cmd: OpenCommand
     ) -> Response:
         """Run ``open`` under ``hosted.command_lock`` and manage activation/rollback."""
         hosted.idle_timer.cancel()
         try:
-            response = await execute_command(hosted.session, cmd)
+            response = await execute_action(hosted.session, cmd)
             if hosted.session.is_running:
                 self._mark_browser_active()
                 await _inject_tab_changes(hosted.session, response)
                 return response
 
-            await self._cleanup_empty_session(hosted)
+            await self._teardown_session(
+                hosted, reason="failed open", tabs_already_closed=True
+            )
             self._maybe_drain("last Browser closed")
             return response
         finally:
-            if self._sessions.get(hosted.name) is hosted:
+            if self._is_registered(hosted):
                 _ = hosted.idle_timer.arm()
 
     async def _handle_close(self, cmd: CloseCommand) -> Response:
@@ -400,20 +382,20 @@ class SessionRegistry:
         if ns_error is not None:
             return error_response(cmd.id, ns_error)
 
-        hosted = self._sessions.get(cmd.session)
-        if hosted is None:
+        found = self._find_session(cmd.session)
+        if found is None:
             logger.info("Close requested for inactive session=%s", cmd.session)
-            return ok_response(cmd.id, {"closed": True})
+            return ok_response(cmd.id, ResponseData(closed=True))
 
+        _, hosted = found
         async with hosted.command_lock:
-            if self._sessions.get(cmd.session) is not hosted:
-                return ok_response(cmd.id, {"closed": True})
+            if not self._is_registered(hosted):
+                return ok_response(cmd.id, ResponseData(closed=True))
 
-            hosted.idle_timer.cancel()
             await self._teardown_session(hosted, reason="close")
 
         self._maybe_drain("last Browser closed")
-        return ok_response(cmd.id, {"closed": True})
+        return ok_response(cmd.id, ResponseData(closed=True))
 
     async def _handle_session_command(self, cmd: SessionCommand) -> Response:
         """Execute an action on an active Session under its per-Session lock."""
@@ -421,20 +403,18 @@ class SessionRegistry:
         if ns_error is not None:
             return error_response(cmd.id, ns_error)
 
-        hosted = self._sessions.get(cmd.session)
-        if hosted is None:
+        found = self._find_session(cmd.session)
+        if found is None:
             return _not_launched_error(cmd)
 
+        _, hosted = found
         async with hosted.command_lock:
-            if (
-                self._sessions.get(cmd.session) is not hosted
-                or not hosted.session.has_tabs
-            ):
+            if not self._is_registered(hosted) or not hosted.session.has_tabs:
                 return _not_launched_error(cmd)
 
             hosted.idle_timer.cancel()
             try:
-                response = await execute_command(hosted.session, cmd)
+                response = await execute_action(hosted.session, cmd)
                 if not hosted.session.has_tabs:
                     await self._teardown_session(
                         hosted, reason="last tab closed", tabs_already_closed=True
@@ -445,89 +425,54 @@ class SessionRegistry:
                 await _inject_tab_changes(hosted.session, response)
                 return response
             finally:
-                if self._sessions.get(hosted.name) is hosted:
+                if self._is_registered(hosted):
                     _ = hosted.idle_timer.arm()
-
-    async def _release_shared_browser(self, share: str, session_name: str) -> None:
-        """Detach ``session_name`` and close the Shared Browser if 0 Tenants remain.
-
-        Ordering invariant: the ``SharedBrowser`` entry stays reserved in
-        ``_shared_browsers`` across ``await entry.browser.close()`` so a
-        concurrent ``open`` targeting the same ``--share`` awaits the same
-        ``BrowserRuntime._launch_lock`` instead of spawning a duplicate Browser.
-        """
-        entry = self._shared_browsers.get(share)
-        if entry is None:
-            return
-
-        _ = entry.tenants.pop(session_name, None)
-        if not entry.tenants:
-            await entry.browser.close()
-            if not entry.tenants and self._shared_browsers.get(share) is entry:
-                _ = self._shared_browsers.pop(share, None)
-
-    async def _cleanup_empty_session(self, hosted: HostedSession) -> None:
-        """Drop partial state for a Session that failed to acquire a Tab/Browser."""
-        hosted.idle_timer.cancel()
-        hosted.session.clear_local_state()
-        if hosted.share is None:
-            await hosted.session.browser.close()
-        else:
-            await self._release_shared_browser(hosted.share, hosted.name)
-
-        if self._sessions.get(hosted.name) is hosted:
-            _ = self._sessions.pop(hosted.name, None)
-
-        logger.info(
-            "Cleaned up non-running Session session=%s browser=%s shared=%s after open",
-            hosted.name,
-            hosted.browser_id,
-            hosted.share is not None,
-        )
 
     async def _teardown_session(
         self,
-        hosted: HostedSession,
+        hosted: _HostedSession,
         *,
         reason: str,
         tabs_already_closed: bool = False,
     ) -> None:
-        """Close a Session's Tabs, unregister it, and close its Browser if 0 remain."""
-        hosted.idle_timer.cancel()
+        """Detach ``hosted`` from its Browser and close the Browser when empty.
 
-        if hosted.share is None:
+        Ordering invariant: the Browser entry stays reserved in ``_browsers``
+        across ``await entry.browser.close()`` so a concurrent ``open`` for
+        the same Browser awaits ``BrowserRuntime._launch_lock`` instead of
+        spawning a duplicate Browser process.
+        """
+        hosted.idle_timer.cancel()
+        entry = self._browsers.get(hosted.browser_id)
+        if entry is None:
             hosted.session.clear_local_state()
-            await hosted.session.browser.close()
-            _ = self._sessions.pop(hosted.name, None)
-            logger.info(
-                "Closed Standalone Session session=%s browser=%s reason=%s "
-                + "(remaining_sessions=%d)",
-                hosted.name,
-                hosted.browser_id,
-                reason,
-                len(self._sessions),
-            )
             return
 
-        entry = self._shared_browsers.get(hosted.share)
-        has_peers = entry is not None and any(k != hosted.name for k in entry.tenants)
+        has_peers = any(k != hosted.name for k in entry.sessions)
         if has_peers and not tabs_already_closed:
             await hosted.session.close_tabs()
         else:
             hosted.session.clear_local_state()
 
-        await self._release_shared_browser(hosted.share, hosted.name)
-        _ = self._sessions.pop(hosted.name, None)
+        if entry.sessions.get(hosted.name) is hosted:
+            _ = entry.sessions.pop(hosted.name, None)
 
-        remaining_entry = self._shared_browsers.get(hosted.share)
+        if not entry.sessions:
+            await entry.browser.close()
+            if not entry.sessions and self._browsers.get(entry.browser_id) is entry:
+                _ = self._browsers.pop(entry.browser_id, None)
+
+        remaining_entry = self._browsers.get(entry.browser_id)
+        remaining_sessions = sum(len(e.sessions) for e in self._browsers.values())
         logger.info(
-            "Closed Tenant Session session=%s on Shared Browser browser=%s "
-            + "reason=%s (remaining_on_browser=%d, remaining_sessions=%d)",
+            "Closed session=%s browser=%s shared=%s reason=%s "
+            + "(remaining_on_browser=%d, remaining_sessions=%d)",
             hosted.name,
             hosted.browser_id,
+            entry.shared,
             reason,
-            len(remaining_entry.tenants) if remaining_entry is not None else 0,
-            len(self._sessions),
+            len(remaining_entry.sessions) if remaining_entry is not None else 0,
+            remaining_sessions,
         )
 
     def _spawn_background_task(self, coro: Coroutine[object, object, None]) -> None:
@@ -538,16 +483,16 @@ class SessionRegistry:
 
     def _on_session_last_tab_closed(self, session: Session) -> None:
         """Schedule teardown when a Session's last Tab closes externally."""
-        hosted = self._sessions.get(session.name)
-        if hosted is None or hosted.session is not session:
+        found = self._find_session(session.name)
+        if found is None or found[1].session is not session:
             return
 
-        self._spawn_background_task(self._teardown_after_external_close(hosted))
+        self._spawn_background_task(self._teardown_after_external_close(found[1]))
 
-    async def _teardown_after_external_close(self, hosted: HostedSession) -> None:
+    async def _teardown_after_external_close(self, hosted: _HostedSession) -> None:
         """Unregister a Session whose last Tab closed externally and drain if empty."""
         async with hosted.command_lock:
-            if self._sessions.get(hosted.name) is not hosted or hosted.session.has_tabs:
+            if not self._is_registered(hosted) or hosted.session.has_tabs:
                 return
 
             logger.info(
@@ -565,17 +510,17 @@ class SessionRegistry:
 
         self._maybe_drain("last Browser closed after external Tab close")
 
-    def _schedule_reap(self, hosted: HostedSession, expected_gen: int) -> None:
+    def _schedule_reap(self, hosted: _HostedSession, expected_gen: int) -> None:
         """Spawn the async idle-reap task from a synchronous ``IdleTimer`` callback."""
         self._spawn_background_task(self._reap_idle_session(hosted, expected_gen))
 
     async def _reap_idle_session(
-        self, hosted: HostedSession, expected_gen: int
+        self, hosted: _HostedSession, expected_gen: int
     ) -> None:
         """Close an idle Session if its generation token still matches under lock."""
         async with hosted.command_lock:
             if (
-                self._sessions.get(hosted.name) is not hosted
+                not self._is_registered(hosted)
                 or hosted.idle_timer.generation != expected_gen
             ):
                 return
@@ -601,11 +546,7 @@ class SessionRegistry:
     def _on_startup_idle_expired(self, expected_gen: int) -> None:
         """Shut down if startup idle elapsed before any Browser ever launched."""
         del expected_gen
-        if (
-            self._phase is DaemonPhase.AWAITING_FIRST_BROWSER
-            and not self._sessions
-            and not self._shared_browsers
-        ):
+        if self._phase is DaemonPhase.AWAITING_FIRST_BROWSER and not self._browsers:
             self._phase = DaemonPhase.DRAINED
             self._on_shutdown(
                 f"idle timeout ({self.default_timeout_s}s) with no Browser launched"
@@ -613,7 +554,7 @@ class SessionRegistry:
 
     def _maybe_drain(self, reason: str) -> None:
         """Trigger daemon shutdown once the last Browser closes in ``ACTIVE`` phase."""
-        if self._sessions or self._shared_browsers:
+        if self._browsers:
             return
 
         if self._phase is DaemonPhase.ACTIVE:
@@ -621,6 +562,21 @@ class SessionRegistry:
             self._on_shutdown(reason)
         elif self._phase is DaemonPhase.AWAITING_FIRST_BROWSER and self._started:
             _ = self._startup_timer.arm()
+
+
+async def _inject_tab_changes(session: Session, response: Response) -> None:
+    """Attach updated owned Tab metadata when the Session's Tab set changed."""
+    if not isinstance(response, OkResponse):
+        return
+
+    changed_tabs = await session.tabs_if_changed()
+    if changed_tabs is None:
+        return
+
+    if response.data is None:
+        response.data = ResponseData()
+    if response.data.tabs is None:
+        response.data.tabs = changed_tabs
 
 
 def _not_launched_error(cmd: SessionCommand) -> ErrorResponse:

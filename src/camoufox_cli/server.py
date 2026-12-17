@@ -3,7 +3,7 @@
 Handles socket transport, newline-delimited JSON protocol parsing, signal
 registration, and teardown orchestration via ``contextlib.AsyncExitStack``.
 Runtime file ownership lives in ``foundation.runtime_guard``; Session and
-Shared Browser lifecycle live in ``registry``.
+Shared Browser lifecycle live in ``sessions``.
 """
 
 from __future__ import annotations
@@ -15,16 +15,20 @@ import os
 import signal
 from collections.abc import Generator
 
-from .browser import BrowserLauncher
-from .commands import parse_command_model
+from .browser import DEFAULT_BROWSER_LAUNCHER, BrowserLauncher
 from .foundation.runtime_guard import (
     DaemonAlreadyRunningError,
     DaemonRuntimeGuard,
 )
-from .models import ErrorResponse, Response
 from .observation import DEFAULT_SETTLE_CONFIG, SettleConfig
-from .protocol import error_response, parse_command, serialize_response
-from .registry import SessionRegistry
+from .protocol import (
+    ErrorResponse,
+    Response,
+    decode_command_line,
+    encode_response,
+    error_response,
+)
+from .sessions import SessionRegistry
 from .types import (
     DEFAULT_IDLE_TIMEOUT,
     DEFAULT_RUNTIME_DIR,
@@ -49,7 +53,7 @@ class DaemonServer:
         *,
         runtime_dir: str = DEFAULT_RUNTIME_DIR,
         default_timeout_s: float = DEFAULT_IDLE_TIMEOUT,
-        browser_launcher: BrowserLauncher | None = None,
+        browser_launcher: BrowserLauncher = DEFAULT_BROWSER_LAUNCHER,
         settle_config: SettleConfig = DEFAULT_SETTLE_CONFIG,
     ) -> None:
         self.paths: RuntimePaths = resolve_runtime_paths(runtime_dir)
@@ -123,7 +127,7 @@ class DaemonServer:
             if response is None:
                 return
 
-            writer.write(serialize_response(response))
+            writer.write(encode_response(response))
             await writer.drain()
 
             if isinstance(response, ErrorResponse):
@@ -156,13 +160,8 @@ class DaemonServer:
         return await self._process_line(line)
 
     async def _process_line(self, line: str) -> Response:
-        """Parse raw JSON text, validate the command model, and dispatch to registry."""
-        try:
-            raw = parse_command(line)
-        except ValueError as e:
-            return error_response("?", f"Invalid JSON: {e}")
-
-        parsed = parse_command_model(raw)
+        """Decode one JSON-line request and dispatch it to the registry."""
+        parsed = decode_command_line(line)
         if isinstance(parsed, ErrorResponse):
             return parsed
 

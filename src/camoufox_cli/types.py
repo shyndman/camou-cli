@@ -16,7 +16,7 @@ from typing import ClassVar, Self, TypedDict
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from .launch_config import FLAG_CLONE_FROM, FLAG_PERSISTENT
+from .browser import FLAG_CLONE_FROM, FLAG_PERSISTENT
 
 DEFAULT_SESSION: str = "default"
 DEFAULT_IDLE_TIMEOUT: int = 1800
@@ -54,18 +54,6 @@ class Tab(TypedDict):
     url: str
     title: str
     active: bool
-
-
-class _ProxyBase(TypedDict):
-    server: str
-
-
-class ProxySettings(_ProxyBase, total=False):
-    """Playwright/Camoufox proxy kwarg. ``server`` always present; credentials
-    only when the proxy URL carried them."""
-
-    username: str
-    password: str
 
 
 class Flags(BaseModel):

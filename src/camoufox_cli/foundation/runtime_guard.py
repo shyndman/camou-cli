@@ -20,13 +20,13 @@ from typing import Self
 
 import filelock
 
+from ..protocol import MAX_COMMAND_LINE_BYTES
 from ..types import RuntimePaths
 from .fs import FileIdentity, file_identity, unlink_if_owned
 
 logger = logging.getLogger(__name__)
 
 LOCK_FILE_MODE: int = 0o600
-MAX_COMMAND_LINE_BYTES: int = 1024 * 1024
 
 
 class DaemonAlreadyRunningError(Exception):

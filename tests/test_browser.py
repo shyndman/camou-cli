@@ -5,26 +5,32 @@ import logging
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple, cast, override
+from typing import NamedTuple, cast
 
 import pytest
 from playwright.async_api import BrowserContext, Page
 from pydantic import ValidationError
 
-import camoufox_cli.browser as browser_mod
-from camoufox_cli.browser import PROFILE_LOCK_FILES, BrowserRuntime
-from camoufox_cli.launch_config import (
+import camoufox_cli.browser._runtime as browser_runtime_mod
+from camoufox_cli.browser import (
     FLAG_CLONE_FROM,
     FLAG_HEADED,
     FLAG_LOCALE,
     FLAG_NO_GEOIP,
     FLAG_PERSISTENT,
     FLAG_PROXY,
+    PROFILE_LOCK_FILES,
     BrowserLaunchConfig,
+    BrowserLaunchRequest,
+    BrowserLaunchResult,
+    BrowserRuntime,
     LaunchConfigConflictError,
+    ProxySettings,
 )
-from camoufox_cli.session import _MAX_HISTORY, Session
-from camoufox_cli.types import ProxySettings
+from camoufox_cli.sessions import Session
+from camoufox_cli.sessions._session import _MAX_HISTORY
+
+from .fake_browser import FakeBrowserLauncher, FakeIdentityProvider, FakeTab
 
 
 class _FakeAriaLocator:
@@ -269,8 +275,10 @@ class TestBrowserRuntimeAndSessionTabs:
     async def test_first_open_creates_explicit_context_with_no_phantom_tab(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(browser_mod, "_ensure_browser_installed", lambda: None)
-        monkeypatch.setattr(browser_mod, "AsyncCamoufox", _FakeAsyncCamoufox)
+        monkeypatch.setattr(
+            browser_runtime_mod, "_ensure_browser_installed", lambda: None
+        )
+        monkeypatch.setattr(browser_runtime_mod, "AsyncCamoufox", _FakeAsyncCamoufox)
         _FakeAsyncCamoufox.enter_calls = 0
         _FakeAsyncCamoufox.last_browser = None
 
@@ -340,13 +348,19 @@ class TestProxyCredentialScoping:
     tunnel instead."""
 
     async def _launch(self, monkeypatch: pytest.MonkeyPatch) -> BrowserRuntime:
-        monkeypatch.setattr(browser_mod, "_ensure_browser_installed", lambda: None)
-        monkeypatch.setattr(browser_mod, "AsyncCamoufox", _FakeAsyncCamoufox)
-        _FakeAsyncCamoufox.last_kwargs = None
-        runtime = BrowserRuntime(
-            proxy="http://user:secretpass@proxy.example:8899", geoip=False
+        monkeypatch.setattr(
+            browser_runtime_mod, "_ensure_browser_installed", lambda: None
         )
-        _ = await runtime.open_initial_or_new_tab(BrowserLaunchConfig(headless=True))
+        monkeypatch.setattr(browser_runtime_mod, "AsyncCamoufox", _FakeAsyncCamoufox)
+        _FakeAsyncCamoufox.last_kwargs = None
+        runtime = BrowserRuntime(browser_id="proxy-test")
+        _ = await runtime.open_initial_or_new_tab(
+            BrowserLaunchConfig(
+                headless=True,
+                proxy="http://user:secretpass@proxy.example:8899",
+                geoip=False,
+            )
+        )
         return runtime
 
     async def test_no_proxy_authorization_header_is_broadcast(
@@ -371,7 +385,7 @@ class TestProxyCredentialScoping:
 
 class TestLaunchConfigCloneAndRollback:
     async def test_clone_from_copies_profile_skips_locks_and_cleans_up(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path
     ) -> None:
         src = tmp_path / "source"
         src.mkdir()
@@ -380,66 +394,65 @@ class TestLaunchConfigCloneAndRollback:
             _ = (src / lock_name).write_text("locked")
         os.symlink("127.0.0.1:+999", src / "dangling-lock")
 
-        monkeypatch.setattr(browser_mod, "_ensure_browser_installed", lambda: None)
-        monkeypatch.setattr(browser_mod, "AsyncCamoufox", _FakeAsyncCamoufox)
-        _FakeAsyncCamoufox.last_kwargs = None
-
-        runtime = BrowserRuntime(browser_id="work")
+        launcher = FakeBrowserLauncher()
+        provider = FakeIdentityProvider()
+        runtime = BrowserRuntime(
+            browser_id="work",
+            browser_launcher=launcher,
+            identity_provider=provider,
+        )
         cfg = BrowserLaunchConfig(headless=True, clone_from=str(src), locale="fr-FR")
         _ = await runtime.open_initial_or_new_tab(config=cfg)
 
         assert runtime.is_running is True
         assert runtime.launch_config == cfg
-        eph = runtime._ephemeral_dir
-        assert eph is not None
+        kwargs = launcher.launches[0].launch_kwargs
+        eph = str(kwargs["user_data_dir"])
         assert (Path(eph) / "cookies.sqlite").read_text() == "marker"
         for lock_name in PROFILE_LOCK_FILES:
             assert not (Path(eph) / lock_name).exists()
-
-        kwargs = _FakeAsyncCamoufox.last_kwargs
-        assert kwargs is not None
-        assert kwargs["user_data_dir"] == eph
         assert kwargs["persistent_context"] is True
 
         await runtime.close()
         assert not os.path.exists(eph)
-        assert runtime._ephemeral_dir is None
         assert runtime.is_running is False
 
     async def test_launch_rollback_on_enter_failure_allows_retry(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path
     ) -> None:
         src = tmp_path / "source"
         src.mkdir()
         _ = (src / "data.txt").write_text("ok")
 
+        inner = FakeBrowserLauncher()
         attempts = 0
 
-        class _FlakyCamoufox(_FakeAsyncCamoufox):
-            @override
-            async def __aenter__(self) -> _LaunchBrowser:
+        class _FlakyLauncher:
+            async def launch(
+                self, request: BrowserLaunchRequest
+            ) -> BrowserLaunchResult:
                 nonlocal attempts
                 attempts += 1
                 if attempts == 1:
                     raise RuntimeError("boom on enter")
-                return await super().__aenter__()
+                return await inner.launch(request)
 
-        monkeypatch.setattr(browser_mod, "_ensure_browser_installed", lambda: None)
-        monkeypatch.setattr(browser_mod, "AsyncCamoufox", _FlakyCamoufox)
-
-        runtime = BrowserRuntime(browser_id="retry")
+        runtime = BrowserRuntime(
+            browser_id="retry",
+            browser_launcher=_FlakyLauncher(),
+            identity_provider=FakeIdentityProvider(),
+        )
         cfg = BrowserLaunchConfig(headless=True, clone_from=str(src))
         with pytest.raises(RuntimeError, match="boom on enter"):
             _ = await runtime.open_initial_or_new_tab(config=cfg)
 
         assert runtime.is_running is False
         assert runtime.launch_config is None
-        assert runtime._ephemeral_dir is None
 
         _ = await runtime.open_initial_or_new_tab(config=cfg)
         assert runtime.is_running is True
-        assert runtime._ephemeral_dir is not None
-        eph = runtime._ephemeral_dir
+        eph = str(inner.launches[0].launch_kwargs["user_data_dir"])
+        assert os.path.isdir(eph)
         await runtime.close()
         assert not os.path.exists(eph)
 
@@ -468,8 +481,10 @@ class TestLaunchConfigCloneAndRollback:
                 aexit_calls += 1
                 return False
 
-        monkeypatch.setattr(browser_mod, "_ensure_browser_installed", lambda: None)
-        monkeypatch.setattr(browser_mod, "AsyncCamoufox", _FailNewPageCamoufox)
+        monkeypatch.setattr(
+            browser_runtime_mod, "_ensure_browser_installed", lambda: None
+        )
+        monkeypatch.setattr(browser_runtime_mod, "AsyncCamoufox", _FailNewPageCamoufox)
 
         runtime = BrowserRuntime(browser_id="s1")
         with pytest.raises(RuntimeError, match="new_page failed"):
@@ -479,32 +494,17 @@ class TestLaunchConfigCloneAndRollback:
 
         assert aexit_calls == 1
         assert runtime.is_running is False
-        assert runtime._launched is None
         assert runtime.launch_config is None
 
-    async def test_concurrent_launch_serialized_by_lock(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        enter_calls = 0
-
-        class _SlowCamoufox(_FakeAsyncCamoufox):
-            @override
-            async def __aenter__(self) -> _LaunchBrowser:
-                nonlocal enter_calls
-                enter_calls += 1
-                await asyncio.sleep(0.05)
-                return await super().__aenter__()
-
-        monkeypatch.setattr(browser_mod, "_ensure_browser_installed", lambda: None)
-        monkeypatch.setattr(browser_mod, "AsyncCamoufox", _SlowCamoufox)
-
-        runtime = BrowserRuntime(browser_id="concurrent")
+    async def test_concurrent_launch_serialized_by_lock(self) -> None:
+        launcher = FakeBrowserLauncher(launch_delays_s={"concurrent": 0.05})
+        runtime = BrowserRuntime(browser_id="concurrent", browser_launcher=launcher)
         cfg = BrowserLaunchConfig(headless=True)
         pages = await asyncio.gather(
             runtime.open_initial_or_new_tab(config=cfg),
             runtime.open_initial_or_new_tab(config=cfg),
         )
-        assert enter_calls == 1
+        assert len(launcher.launches) == 1
         assert len(pages) == 2
         assert pages[0] is not pages[1]
         await runtime.close()
@@ -515,7 +515,7 @@ class TestSessionHistoryAndTabSignature:
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         session = Session(name="hist")
-        with caplog.at_level(logging.WARNING, logger="camoufox_cli.session"):
+        with caplog.at_level(logging.WARNING, logger="camoufox_cli.sessions"):
             for i in range(_MAX_HISTORY + 3):
                 session.push_history(f"https://example.com/{i}")
 
@@ -603,7 +603,7 @@ class TestPopupAttributionAndExternalClose:
         pop1 = FakePage("https://pop1.test", "Pop1", context=pair.ctx)
         pop2 = FakePage("https://pop2.test", "Pop2", context=pair.ctx)
 
-        with caplog.at_level(logging.INFO, logger="camoufox_cli.session"):
+        with caplog.at_level(logging.INFO, logger="camoufox_cli.sessions"):
             pair.p1.emit_popup(pop1)
             pop1.emit_popup(pop2)
 
@@ -635,7 +635,7 @@ class TestPopupAttributionAndExternalClose:
             pair.s1.push_history("https://w1.test")
             pair.s1.push_history("https://w1.test/next")
 
-            with caplog.at_level(logging.INFO, logger="camoufox_cli.session"):
+            with caplog.at_level(logging.INFO, logger="camoufox_cli.sessions"):
                 pop1.emit_close()
 
             assert [p.url for p in pair.s1.live_tabs()] == ["https://w1.test"]
@@ -663,7 +663,7 @@ class TestPopupAttributionAndExternalClose:
             _ = await pair.s1.capture_snapshot()
             assert pair.s1.resolve_ref("@e1") is not None
             pair.s1.push_history("https://pop2.test/sub")
-            with caplog.at_level(logging.INFO, logger="camoufox_cli.session"):
+            with caplog.at_level(logging.INFO, logger="camoufox_cli.sessions"):
                 pop2.emit_close()
 
             assert pair.s1.get_page() is cast(Page, cast(object, pop1))
@@ -691,7 +691,7 @@ class TestPopupAttributionAndExternalClose:
         pair.s1.push_history("https://w1.test")
         _ = await pair.s1.tabs_if_changed()
 
-        with caplog.at_level(logging.INFO, logger="camoufox_cli.session"):
+        with caplog.at_level(logging.INFO, logger="camoufox_cli.sessions"):
             pair.p1.emit_close()
 
         assert closed == [pair.s1]
@@ -714,7 +714,7 @@ class TestPopupAttributionAndExternalClose:
         pop1 = FakePage("https://pop1.test", "Pop1", context=pair.ctx)
         pair.p1.emit_popup(pop1)
 
-        with caplog.at_level(logging.INFO, logger="camoufox_cli.session"):
+        with caplog.at_level(logging.INFO, logger="camoufox_cli.sessions"):
             # Programmatic close-tab on non-last and last Tab.
             assert await pair.s1.close_current_tab() is True
             assert await pair.s1.close_current_tab() is False
@@ -759,29 +759,6 @@ class TestLaunchFlagValidation:
         explicit_defaults = BrowserLaunchConfig.from_optional(headless=True, geoip=True)
         assert explicit_defaults.has_explicit_values is True
         assert explicit_defaults.model_fields_set == {"headless", "geoip"}
-
-    def test_launch_config_resolve_merges_defaults_and_explicit_values(self) -> None:
-        defaults = BrowserLaunchConfig(
-            headless=True,
-            persistent="/tmp/base",
-            proxy="http://127.0.0.1:8080",
-            geoip=True,
-            locale="en-US",
-            clone_from=None,
-        )
-        assert BrowserLaunchConfig.from_optional().resolve(defaults) == defaults
-
-        overridden = BrowserLaunchConfig.from_optional(
-            headless=False, geoip=False, locale="fr-FR"
-        ).resolve(defaults)
-        assert overridden == BrowserLaunchConfig(
-            headless=False,
-            persistent="/tmp/base",
-            proxy="http://127.0.0.1:8080",
-            geoip=False,
-            locale="fr-FR",
-            clone_from=None,
-        )
 
     @pytest.mark.parametrize(
         ("active", "incoming", "expected_conflicts"),
@@ -928,18 +905,12 @@ class TestLaunchFlagValidation:
 
     async def test_running_browser_allows_omitted_and_matching_and_rejects_conflict(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        def _fail_load_or_create(*_args: object, **_kwargs: object) -> object:
-            raise AssertionError("not persistent")
-
-        monkeypatch.setattr(browser_mod, "_ensure_browser_installed", lambda: None)
-        monkeypatch.setattr(browser_mod, "AsyncCamoufox", _FakeAsyncCamoufox)
-        monkeypatch.setattr(browser_mod, "load_or_create", _fail_load_or_create)
-        _FakeAsyncCamoufox.enter_calls = 0
-
-        runtime = BrowserRuntime(browser_id="pool", shared=True)
+        launcher = FakeBrowserLauncher()
+        runtime = BrowserRuntime(
+            browser_id="pool", shared=True, browser_launcher=launcher
+        )
         initial_cfg = BrowserLaunchConfig(
             headless=False,
             proxy="http://user:supersecret@127.0.0.1:8080",
@@ -947,18 +918,17 @@ class TestLaunchFlagValidation:
             locale="en-US",
         )
         _ = await runtime.open_initial_or_new_tab(config=initial_cfg, session_name="w1")
-        ctx = cast(_RecordingContext, cast(object, runtime.get_context()))
-        assert len(ctx.pages) == 1
+        assert len(runtime.get_context().pages) == 1
 
         # Omitted flags succeed and open a second Tab.
         _ = await runtime.open_initial_or_new_tab(
             config=BrowserLaunchConfig.from_optional(), session_name="w2"
         )
-        assert len(ctx.pages) == 2
+        assert len(runtime.get_context().pages) == 2
 
         # Matching explicit flags succeed and open a third Tab.
         _ = await runtime.open_initial_or_new_tab(config=initial_cfg, session_name="w3")
-        assert len(ctx.pages) == 3
+        assert len(runtime.get_context().pages) == 3
 
         # Conflicting flags fail loudly, open NO new Tab, log context, redact secrets.
         with (
@@ -979,7 +949,7 @@ class TestLaunchFlagValidation:
         assert FLAG_LOCALE in msg
         assert "supersecret" not in msg
         assert "other:pw" not in msg
-        assert len(ctx.pages) == 3
+        assert len(runtime.get_context().pages) == 3
 
         assert "Rejected conflicting launch flags" in caplog.text
         assert "session=w4 browser=pool shared=True" in caplog.text
@@ -999,22 +969,12 @@ class TestLaunchFlagValidation:
         await runtime.close()
 
     async def test_concurrent_launch_second_caller_conflicting_flags_rejected(
-        self, monkeypatch: pytest.MonkeyPatch
+        self,
     ) -> None:
-        enter_calls = 0
-
-        class _SlowCamoufox(_FakeAsyncCamoufox):
-            @override
-            async def __aenter__(self) -> _LaunchBrowser:
-                nonlocal enter_calls
-                enter_calls += 1
-                await asyncio.sleep(0.05)
-                return await super().__aenter__()
-
-        monkeypatch.setattr(browser_mod, "_ensure_browser_installed", lambda: None)
-        monkeypatch.setattr(browser_mod, "AsyncCamoufox", _SlowCamoufox)
-
-        runtime = BrowserRuntime(browser_id="race", shared=True)
+        launcher = FakeBrowserLauncher(launch_delays_s={"race": 0.05})
+        runtime = BrowserRuntime(
+            browser_id="race", shared=True, browser_launcher=launcher
+        )
 
         async def _delayed_conflict() -> Page:
             await asyncio.sleep(0.01)
@@ -1031,21 +991,20 @@ class TestLaunchFlagValidation:
             _delayed_conflict(),
             return_exceptions=True,
         )
-        assert enter_calls == 1
-        assert isinstance(res[0], _LaunchPage)
+        assert len(launcher.launches) == 1
+        assert isinstance(res[0], FakeTab)
         assert isinstance(res[1], LaunchConfigConflictError)
         assert res[1].conflicts == (FLAG_LOCALE,)
-        ctx = cast(_RecordingContext, cast(object, runtime.get_context()))
-        assert len(ctx.pages) == 1
+        assert len(runtime.get_context().pages) == 1
         await runtime.close()
 
     async def test_session_ensure_tab_validates_launch_config_when_tab_exists(
-        self, monkeypatch: pytest.MonkeyPatch
+        self,
     ) -> None:
-        monkeypatch.setattr(browser_mod, "_ensure_browser_installed", lambda: None)
-        monkeypatch.setattr(browser_mod, "AsyncCamoufox", _FakeAsyncCamoufox)
-
-        runtime = BrowserRuntime(browser_id="solo", shared=False)
+        launcher = FakeBrowserLauncher()
+        runtime = BrowserRuntime(
+            browser_id="solo", shared=False, browser_launcher=launcher
+        )
         session = Session(name="solo", browser=runtime)
 
         page1 = await session.ensure_tab(config=BrowserLaunchConfig(locale="en-US"))

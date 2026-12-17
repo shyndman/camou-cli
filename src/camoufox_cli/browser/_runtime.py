@@ -14,13 +14,14 @@ from typing import NamedTuple, Protocol
 from camoufox.async_api import AsyncCamoufox
 from playwright.async_api import Browser, BrowserContext, Page
 
-from .identity import load_or_create, to_launch_kwargs
-from .launch_config import (
-    BrowserLaunchConfig,
-    LaunchConfigConflictError,
+from ._identity import (
+    DEFAULT_IDENTITY_PROVIDER,
+    IdentityProvider,
+    load_or_create,
+    to_launch_kwargs,
 )
-from .proxy import parse_proxy_settings
-from .types import DEFAULT_SESSION, ProxySettings
+from ._launch_config import BrowserLaunchConfig, LaunchConfigConflictError
+from ._proxy import parse_locale_kwarg, parse_proxy_settings
 
 logger = logging.getLogger(__name__)
 
@@ -162,30 +163,16 @@ class BrowserRuntime:
     def __init__(
         self,
         *,
-        browser_id: str = DEFAULT_SESSION,
+        browser_id: str,
         shared: bool = False,
-        persistent: str | None = None,
-        proxy: str | None = None,
-        geoip: bool = True,
-        locale: str | None = None,
-        clone_from: str | None = None,
-        browser_launcher: BrowserLauncher | None = None,
+        browser_launcher: BrowserLauncher = DEFAULT_BROWSER_LAUNCHER,
+        identity_provider: IdentityProvider = DEFAULT_IDENTITY_PROVIDER,
     ) -> None:
         self.browser_id: str = browser_id
         self.shared: bool = shared
-        self._launcher: BrowserLauncher = (
-            browser_launcher
-            if browser_launcher is not None
-            else DEFAULT_BROWSER_LAUNCHER
-        )
+        self._launcher: BrowserLauncher = browser_launcher
+        self._identity_provider: IdentityProvider = identity_provider
         self._launched: LaunchedBrowser | None = None
-        self._default_config: BrowserLaunchConfig = BrowserLaunchConfig(
-            persistent=persistent,
-            proxy=proxy,
-            geoip=geoip,
-            locale=locale,
-            clone_from=clone_from,
-        )
         self._launch_config: BrowserLaunchConfig | None = None
         self._ephemeral_dir: str | None = None
         self._launch_lock: asyncio.Lock = asyncio.Lock()
@@ -236,11 +223,7 @@ class BrowserRuntime:
         """Launch the Browser if stopped and return the initial Tab, else open a Tab."""
         async with self._launch_lock:
             if self._launched is None:
-                effective = (
-                    config.resolve(self._default_config)
-                    if config is not None
-                    else self._default_config
-                )
+                effective = config if config is not None else BrowserLaunchConfig()
                 return await self._launch_unlocked(effective)
 
             if config is not None:
@@ -305,7 +288,7 @@ class BrowserRuntime:
                 self.shared,
                 exc_info=True,
             )
-            await self._rollback_launch(launched)
+            await self._teardown_browser(launched, teardown_reason="launch rollback")
             raise
 
     async def _prepare_clone_dir(self, clone_from: str) -> str:
@@ -332,10 +315,8 @@ class BrowserRuntime:
         self, config: BrowserLaunchConfig, *, profile_dir: str | None
     ) -> dict[str, object]:
         kwargs: dict[str, object] = {"headless": config.headless}
-        proxy_settings: ProxySettings | None = None
         if config.proxy:
-            proxy_settings = parse_proxy_settings(config.proxy)
-            kwargs["proxy"] = proxy_settings
+            kwargs["proxy"] = parse_proxy_settings(config.proxy)
             if config.geoip:
                 kwargs["geoip"] = True
 
@@ -350,14 +331,15 @@ class BrowserRuntime:
                 config.locale,
                 config.proxy,
                 config.geoip,
+                provider=self._identity_provider,
             )
             kwargs.update(to_launch_kwargs(identity))
             kwargs["persistent_context"] = True
             kwargs["user_data_dir"] = profile_dir
-        elif config.locale:
-            locales = [s.strip() for s in config.locale.split(",") if s.strip()]
-            if locales:
-                kwargs["locale"] = locales if len(locales) > 1 else locales[0]
+        else:
+            parsed_locale = parse_locale_kwarg(config.locale)
+            if parsed_locale is not None:
+                kwargs["locale"] = parsed_locale
 
         return kwargs
 
@@ -381,15 +363,6 @@ class BrowserRuntime:
 
         self._launched = None
         self._launch_config = None
-        self._cleanup_ephemeral_dir()
-
-    async def _rollback_launch(self, launched: LaunchedBrowser | None) -> None:
-        await self._teardown_browser(
-            launched,
-            teardown_reason="launch rollback",
-        )
-
-    def _cleanup_ephemeral_dir(self) -> None:
         if self._ephemeral_dir is not None:
             path = self._ephemeral_dir
             shutil.rmtree(path, ignore_errors=True)

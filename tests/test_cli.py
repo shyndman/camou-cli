@@ -17,7 +17,18 @@ from typer.testing import CliRunner
 
 from camoufox_cli import operations as ops
 from camoufox_cli.cli import _format_tabs, app, print_response
-from camoufox_cli.models import (
+from camoufox_cli.operations import (
+    ResponseError,
+    ensure_daemon,
+    get_lock_path,
+    get_log_path,
+    get_pid_path,
+    get_socket_path,
+    list_sessions,
+    send_command,
+    spawn_daemon,
+)
+from camoufox_cli.protocol import (
     BackCommand,
     CheckCommand,
     ClickCommand,
@@ -49,17 +60,6 @@ from camoufox_cli.models import (
     WaitCommand,
     command_adapter,
     response_adapter,
-)
-from camoufox_cli.operations import (
-    ResponseError,
-    ensure_daemon,
-    get_lock_path,
-    get_log_path,
-    get_pid_path,
-    get_socket_path,
-    list_sessions,
-    send_command,
-    spawn_daemon,
 )
 from camoufox_cli.types import Flags, Tab
 
@@ -1124,7 +1124,7 @@ class TestSendCommandRetrySafety:
         t.start()
         time.sleep(0.05)
 
-        from camoufox_cli.models import OpenParams
+        from camoufox_cli.protocol import OpenParams
 
         resp = send_command(
             sock_path,

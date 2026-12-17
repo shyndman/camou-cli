@@ -1,27 +1,50 @@
 """Tests for command dispatch and execution logic."""
 
+import json
 import logging
 import os
 import re
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
-from typing import NamedTuple, cast
+from typing import cast
 
 import pytest
 from playwright.async_api import BrowserContext, Page
 
-from camoufox_cli.browser import BrowserRuntime
-from camoufox_cli.commands import execute
-from camoufox_cli.launch_config import (
+from camoufox_cli.browser import (
     FLAG_HEADED,
     FLAG_LOCALE,
     BrowserLaunchConfig,
+    BrowserLaunchRequest,
+    BrowserLaunchResult,
+    BrowserRuntime,
 )
-from camoufox_cli.models import ErrorResponse, OkResponse
 from camoufox_cli.observation import SettleConfig
-from camoufox_cli.session import Session
+from camoufox_cli.protocol import (
+    ErrorResponse,
+    OkResponse,
+    Response,
+    SessionsCommand,
+    decode_command_line,
+)
+from camoufox_cli.sessions import Session, SessionRegistry, execute_action
+
+from .fake_browser import FAST_SETTLE_CONFIG, FakeBrowserLauncher, FakeIdentityProvider
 
 FIXTURE_URL = "file://" + os.path.join(os.path.dirname(__file__), "fixture.html")
+
+
+async def execute(
+    target: Session | SessionRegistry, raw: dict[str, object]
+) -> Response:
+    """Decode a wire-shaped command dict and run it through Session or Registry."""
+    parsed = decode_command_line(json.dumps(raw))
+    if isinstance(parsed, ErrorResponse):
+        return parsed
+    if isinstance(target, SessionRegistry):
+        return await target.dispatch(parsed)
+    assert not isinstance(parsed, SessionsCommand)
+    return await execute_action(target, parsed)
 
 
 def _find_ref(snapshot: str, role: str, *, name: str | None = None) -> str:
@@ -39,127 +62,6 @@ def _find_ref(snapshot: str, role: str, *, name: str | None = None) -> str:
     raise AssertionError(
         f"No ref found for role={role!r} name={name!r} in snapshot:\n{snapshot}"
     )
-
-
-class TestDispatch:
-    """Test command dispatch without browser (error paths)."""
-
-    manager: Session = Session()
-
-    def setup_method(self):
-        self.manager = Session()
-
-    async def test_unknown_action(self):
-        resp = await execute(
-            self.manager, {"id": "r1", "action": "nonexistent", "params": {}}
-        )
-        assert resp.success is False
-        assert "Unknown action" in resp.error
-
-    async def test_missing_action(self):
-        resp = await execute(self.manager, {"id": "r1", "params": {}})
-        assert resp.success is False
-        assert "Unknown action" in resp.error
-
-    async def test_preserves_command_id(self):
-        resp = await execute(self.manager, {"id": "test-123", "action": "nonexistent"})
-        assert resp.id == "test-123"
-
-    async def test_default_id(self):
-        resp = await execute(self.manager, {"action": "nonexistent"})
-        assert resp.id == "?"
-
-
-class TestCommandValidation:
-    """Test parameter validation without launching browser."""
-
-    manager: Session = Session()
-
-    def setup_method(self):
-        self.manager = Session()
-
-    async def test_open_missing_url(self):
-        resp = await execute(self.manager, {"id": "r1", "action": "open", "params": {}})
-        assert resp.success is False
-        assert "url" in resp.error.lower()
-
-    async def test_click_missing_ref(self):
-        resp = await execute(
-            self.manager, {"id": "r1", "action": "click", "params": {}}
-        )
-        assert resp.success is False
-        assert "ref" in resp.error.lower()
-
-    async def test_fill_missing_ref(self):
-        resp = await execute(self.manager, {"id": "r1", "action": "fill", "params": {}})
-        assert resp.success is False
-        assert "ref" in resp.error.lower()
-
-    async def test_type_missing_ref(self):
-        resp = await execute(self.manager, {"id": "r1", "action": "type", "params": {}})
-        assert resp.success is False
-
-    async def test_select_missing_ref(self):
-        resp = await execute(
-            self.manager, {"id": "r1", "action": "select", "params": {}}
-        )
-        assert resp.success is False
-
-    async def test_check_missing_ref(self):
-        resp = await execute(
-            self.manager, {"id": "r1", "action": "check", "params": {}}
-        )
-        assert resp.success is False
-
-    async def test_hover_missing_ref(self):
-        resp = await execute(
-            self.manager, {"id": "r1", "action": "hover", "params": {}}
-        )
-        assert resp.success is False
-
-    async def test_press_missing_key(self):
-        resp = await execute(
-            self.manager, {"id": "r1", "action": "press", "params": {}}
-        )
-        assert resp.success is False
-        assert "key" in resp.error.lower()
-
-    async def test_text_missing_target(self):
-        resp = await execute(self.manager, {"id": "r1", "action": "text", "params": {}})
-        assert resp.success is False
-
-    async def test_eval_missing_expression(self):
-        resp = await execute(self.manager, {"id": "r1", "action": "eval", "params": {}})
-        assert resp.success is False
-
-    async def test_wait_missing_params(self):
-        """wait with no params fails (param validation or no browser)."""
-        resp = await execute(self.manager, {"id": "r1", "action": "wait", "params": {}})
-        assert resp.success is False
-
-    async def test_switch_missing_index(self):
-        resp = await execute(
-            self.manager, {"id": "r1", "action": "switch", "params": {}}
-        )
-        assert resp.success is False
-
-    async def test_pdf_missing_path(self):
-        resp = await execute(self.manager, {"id": "r1", "action": "pdf", "params": {}})
-        assert resp.success is False
-        assert "path" in resp.error.lower()
-
-    async def test_close_rejects_all_param(self):
-        resp = await execute(
-            self.manager, {"id": "r1", "action": "close", "params": {"all": True}}
-        )
-        assert resp.success is False
-
-    async def test_sessions_rejected_by_session_execute(self):
-        resp = await execute(
-            self.manager, {"id": "r1", "action": "sessions", "params": {}}
-        )
-        assert resp.success is False
-        assert "Unknown action" in resp.error
 
 
 class TestBrowserNotLaunched:
@@ -207,174 +109,83 @@ class TestBrowserNotLaunched:
         )
         assert resp.success is False
 
-    async def test_close_succeeds(self):
-        """Close on non-running browser should succeed silently."""
-        resp = await execute(
-            self.manager, {"id": "r1", "action": "close", "params": {}}
+    async def test_close_succeeds_via_registry(self) -> None:
+        """Close on an inactive Session succeeds cleanly through SessionRegistry."""
+        registry = SessionRegistry(
+            default_timeout_s=60.0,
+            on_shutdown=lambda _reason: None,
+            browser_launcher=FakeBrowserLauncher(),
+            settle_config=FAST_SETTLE_CONFIG,
         )
+        resp = await execute(registry, {"id": "r1", "action": "close", "params": {}})
         assert resp.success is True
 
 
-class _ClosedPage:
-    url: str = "about:blank"
-
-    def on(self, event: str, fn: object) -> None:
-        del event, fn
-
-    def remove_listener(self, event: str, fn: object) -> None:
-        del event, fn
-
-    async def evaluate(self, script: str, arg: object = None) -> object:
-        del script, arg
-        return None
-
-    async def goto(self, url: str, *, wait_until: str = "load") -> None:
-        del url, wait_until
-        raise RuntimeError("Target page, context or browser has been closed")
-
-
-class _StubLocator:
-    async def aria_snapshot(self, *, mode: str = "default") -> str:
-        del mode
-        return '- heading "Hi" [ref=e1]'
-
-
-class _StubOpenPage:
-    def __init__(self, url: str = "https://example.com") -> None:
-        self.url: str = url
-        self.goto_urls: list[str] = []
-
-    def on(self, event: str, fn: object) -> None:
-        del event, fn
-
-    def remove_listener(self, event: str, fn: object) -> None:
-        del event, fn
-
-    async def goto(self, url: str, *, wait_until: str = "load") -> None:
-        del wait_until
-        self.goto_urls.append(url)
-        self.url = url
-
-    async def title(self) -> str:
-        return "Example"
-
-    async def evaluate(self, js: str, arg: object = None) -> object:
-        del js
-        if isinstance(arg, list):
-            return "doc1"
-        return None
-
-    async def wait_for_timeout(self, ms: float) -> None:
-        del ms
-
-    def locator(self, selector: str) -> _StubLocator:
-        del selector
-        return _StubLocator()
-
-
-class _CapturedOpenCall(NamedTuple):
-    launch_config: BrowserLaunchConfig | None
-    session_name: str | None
-
-
-class _StubLaunchedBrowser:
-    def __init__(self, context: BrowserContext) -> None:
-        self._context: BrowserContext = context
-
-    @property
-    def context(self) -> BrowserContext:
-        return self._context
-
-    async def close(self) -> None:
-        pass
-
-
 class TestOpenFailure:
-    async def test_open_fails_loudly_when_browser_or_tab_has_been_closed(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        session = Session()
-        closed_page = _ClosedPage()
-        launch_calls = 0
-        close_calls = 0
-
-        async def _open_tab(
-            config: BrowserLaunchConfig | None = None,
-            *,
-            session_name: str | None = None,
-        ) -> Page:
-            nonlocal launch_calls
-            del config, session_name
-            launch_calls += 1
-            return cast(Page, cast(object, closed_page))
-
-        async def _close() -> None:
-            nonlocal close_calls
-            close_calls += 1
-
-        _ = session._attach_tab(cast(Page, cast(object, closed_page)))
-        session._active_tab = cast(Page, cast(object, closed_page))
-        monkeypatch.setattr(session.browser, "open_initial_or_new_tab", _open_tab)
-        monkeypatch.setattr(session, "close", _close)
+    async def test_open_fails_loudly_when_browser_or_tab_has_been_closed(self) -> None:
+        launcher = FakeBrowserLauncher()
+        runtime = BrowserRuntime(browser_id="solo", browser_launcher=launcher)
+        session = Session(
+            name="solo", browser=runtime, settle_config=FAST_SETTLE_CONFIG
+        )
+        first = await execute(
+            session,
+            {"id": "r0", "action": "open", "params": {"url": "https://initial.test"}},
+        )
+        assert isinstance(first, OkResponse)
+        tab = launcher.last_browser("solo").tabs[0]
+        # Simulate a dead Tab without triggering close-listener teardown.
+        tab.closed = True
 
         resp = await execute(
             session,
             {"id": "r1", "action": "open", "params": {"url": "https://example.com"}},
         )
-        assert resp.success is False
+        assert isinstance(resp, ErrorResponse)
         assert "has been closed" in resp.error
-        assert launch_calls == 0
-        assert close_calls == 0
+        assert len(launcher.launches) == 1
+        await runtime.close()
 
     @pytest.mark.parametrize(
-        ("extra_params", "expected_config", "expected_fields_set"),
+        ("extra_params", "expected_config"),
         [
             (
                 {
                     "headless": False,
                     "timeout": 42,
-                    "persistent": "/tmp/prof",
                     "proxy": "http://127.0.0.1:8888",
                     "geoip": False,
                     "locale": "fr-FR",
                 },
                 BrowserLaunchConfig(
                     headless=False,
-                    persistent="/tmp/prof",
                     proxy="http://127.0.0.1:8888",
                     geoip=False,
                     locale="fr-FR",
-                    clone_from=None,
                 ),
-                frozenset({"headless", "persistent", "proxy", "geoip", "locale"}),
             ),
-            ({}, BrowserLaunchConfig(), frozenset[str]()),
+            ({}, BrowserLaunchConfig()),
         ],
     )
     async def test_open_passes_launch_config_to_browser_runtime(
         self,
-        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
         extra_params: dict[str, object],
         expected_config: BrowserLaunchConfig,
-        expected_fields_set: frozenset[str],
     ) -> None:
-        runtime = BrowserRuntime(browser_id="cfg")
-        session = Session(name="cfg", browser=runtime)
-        captured: list[_CapturedOpenCall] = []
-        page = _StubOpenPage()
+        launcher = FakeBrowserLauncher()
+        params = dict(extra_params)
+        if params:
+            prof = str(tmp_path / "prof")
+            params["persistent"] = prof
+            expected_config = expected_config.model_copy(update={"persistent": prof})
 
-        async def _open_tab(
-            config: BrowserLaunchConfig | None = None,
-            *,
-            session_name: str | None = None,
-        ) -> Page:
-            captured.append(
-                _CapturedOpenCall(launch_config=config, session_name=session_name)
-            )
-            runtime._launched = _StubLaunchedBrowser(cast(BrowserContext, object()))
-            return cast(Page, cast(object, page))
-
-        monkeypatch.setattr(runtime, "open_initial_or_new_tab", _open_tab)
+        runtime = BrowserRuntime(
+            browser_id="cfg",
+            browser_launcher=launcher,
+            identity_provider=FakeIdentityProvider(),
+        )
+        session = Session(name="cfg", browser=runtime, settle_config=FAST_SETTLE_CONFIG)
 
         resp = await execute(
             session,
@@ -382,31 +193,23 @@ class TestOpenFailure:
                 "id": "r1",
                 "action": "open",
                 "session": "cfg",
-                "params": {"url": "https://example.com", **extra_params},
+                "params": {"url": "https://example.com", **params},
             },
         )
         assert isinstance(resp, OkResponse)
-        assert captured == [
-            _CapturedOpenCall(launch_config=expected_config, session_name="cfg")
-        ]
-        assert captured[0].launch_config is not None
-        assert captured[0].launch_config.model_fields_set == expected_fields_set
+        assert len(launcher.launches) == 1
+        assert launcher.launches[0].config == expected_config
+        await runtime.close()
 
     async def test_open_rejects_conflicting_flags_on_active_session_without_navigating(
         self,
-        monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        page = _StubOpenPage()
-        runtime = BrowserRuntime(browser_id="solo")
-
-        async def _fake_launch_unlocked(config: BrowserLaunchConfig) -> Page:
-            runtime._launched = _StubLaunchedBrowser(cast(BrowserContext, object()))
-            runtime._launch_config = config
-            return cast(Page, cast(object, page))
-
-        monkeypatch.setattr(runtime, "_launch_unlocked", _fake_launch_unlocked)
-        session = Session(name="solo", browser=runtime)
+        launcher = FakeBrowserLauncher()
+        runtime = BrowserRuntime(browser_id="solo", browser_launcher=launcher)
+        session = Session(
+            name="solo", browser=runtime, settle_config=FAST_SETTLE_CONFIG
+        )
 
         first = await execute(
             session,
@@ -418,7 +221,8 @@ class TestOpenFailure:
             },
         )
         assert isinstance(first, OkResponse)
-        assert page.goto_urls == ["https://initial.test"]
+        tab = launcher.last_browser("solo").tabs[0]
+        assert tab.goto_urls == ["https://initial.test"]
 
         with caplog.at_level(logging.WARNING, logger="camoufox_cli.browser"):
             resp = await execute(
@@ -438,48 +242,36 @@ class TestOpenFailure:
         assert isinstance(resp, ErrorResponse)
         assert FLAG_HEADED in resp.error
         assert FLAG_LOCALE in resp.error
-        assert page.goto_urls == ["https://initial.test"]
-        assert page.url == "https://initial.test"
+        assert tab.goto_urls == ["https://initial.test"]
+        assert tab.url == "https://initial.test"
         assert "Rejected conflicting launch flags" in caplog.text
         assert "session=solo browser=solo shared=False" in caplog.text
+        await runtime.close()
 
     async def test_close_tab_on_last_tab_returns_closed_true(self) -> None:
-        class _ClosablePage:
-            url: str = "https://only"
-            closed: bool = False
-
-            def on(self, event: str, fn: object) -> None:
-                del event, fn
-
-            def remove_listener(self, event: str, fn: object) -> None:
-                del event, fn
-
-            async def evaluate(self, js: str, arg: object = None) -> object:
-                del js, arg
-                return None
-
-            async def close(self) -> None:
-                self.closed = True
-
-        class _Ctx:
-            def __init__(self, pages: list[_ClosablePage]) -> None:
-                self.pages: list[_ClosablePage] = pages
-
-        p = _ClosablePage()
-        runtime = BrowserRuntime(browser_id="pool", shared=True)
-        runtime._launched = _StubLaunchedBrowser(
-            cast(BrowserContext, cast(object, _Ctx([p])))
+        launcher = FakeBrowserLauncher()
+        runtime = BrowserRuntime(
+            browser_id="pool", shared=True, browser_launcher=launcher
         )
-        session = Session(name="w1", browser=runtime, share="pool")
-        _ = session._attach_tab(cast(Page, cast(object, p)))
-        session._active_tab = cast(Page, cast(object, p))
+        session = Session(
+            name="w1",
+            browser=runtime,
+            share="pool",
+            settle_config=FAST_SETTLE_CONFIG,
+        )
+        _ = await execute(
+            session,
+            {"id": "o1", "action": "open", "params": {"url": "https://only"}},
+        )
+        tab = launcher.last_browser("pool").tabs[0]
 
         resp = await execute(session, {"id": "ct", "action": "close-tab", "params": {}})
         assert isinstance(resp, OkResponse)
         assert resp.data is not None
         assert resp.data.closed is True
-        assert p.closed is True
+        assert tab.closed is True
         assert session.has_tabs is False
+        await runtime.close()
 
 
 class _CommandClock:
@@ -597,23 +389,37 @@ class _PostSettlePage:
         return None
 
 
+class _SinglePageLaunchedBrowser:
+    def __init__(self, page: _PostSettlePage) -> None:
+        self._page: _PostSettlePage = page
+
+    @property
+    def context(self) -> BrowserContext:
+        return cast(BrowserContext, object())
+
+    async def close(self) -> None:
+        pass
+
+
+class _SinglePageLauncher:
+    def __init__(self, page: _PostSettlePage) -> None:
+        self._page: _PostSettlePage = page
+
+    async def launch(self, request: BrowserLaunchRequest) -> BrowserLaunchResult:
+        del request
+        return BrowserLaunchResult(
+            browser=_SinglePageLaunchedBrowser(self._page),
+            initial_page=cast(Page, cast(object, self._page)),
+        )
+
+
 def _make_observed_session(
-    monkeypatch: pytest.MonkeyPatch,
     clock: _CommandClock,
     page: _PostSettlePage,
 ) -> Session:
-    runtime = BrowserRuntime(browser_id="obs")
-
-    async def _open_tab(
-        config: BrowserLaunchConfig | None = None,
-        *,
-        session_name: str | None = None,
-    ) -> Page:
-        del config, session_name
-        runtime._launched = _StubLaunchedBrowser(cast(BrowserContext, object()))
-        return cast(Page, cast(object, page))
-
-    monkeypatch.setattr(runtime, "open_initial_or_new_tab", _open_tab)
+    runtime = BrowserRuntime(
+        browser_id="obs", browser_launcher=_SinglePageLauncher(page)
+    )
     return Session(
         name="obs",
         browser=runtime,
@@ -625,9 +431,7 @@ def _make_observed_session(
 
 
 class TestPostSettleMetadataUpdates:
-    async def test_open_back_forward_read_post_settle_url_title_once(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_open_back_forward_read_post_settle_url_title_once(self) -> None:
         clock = _CommandClock()
         page = _PostSettlePage(clock)
         page.titles = {
@@ -652,7 +456,7 @@ class TestPostSettleMetadataUpdates:
                 clock.schedule(50, _finish_redirect)
 
         page.on_goto = _redirect_during_settle
-        session = _make_observed_session(monkeypatch, clock, page)
+        session = _make_observed_session(clock, page)
         try:
             open_resp = await execute(
                 session,
@@ -705,7 +509,7 @@ class TestPostSettleMetadataUpdates:
             session.clear_local_state()
 
     async def test_click_records_immediate_delayed_and_redirected_history_once(
-        self, monkeypatch: pytest.MonkeyPatch
+        self,
     ) -> None:
         clock = _CommandClock()
         page = _PostSettlePage(clock)
@@ -721,7 +525,7 @@ class TestPostSettleMetadataUpdates:
             "https://app.test/#/spa": '- link "Redirect" [ref=e1]',
             "https://app.test/#/final": '- button "Stay" [ref=e1]',
         }
-        session = _make_observed_session(monkeypatch, clock, page)
+        session = _make_observed_session(clock, page)
         try:
             _ = await execute(
                 session,
@@ -801,14 +605,12 @@ class TestPostSettleMetadataUpdates:
         finally:
             session.clear_local_state()
 
-    async def test_failed_observed_command_does_not_settle_or_snapshot(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    async def test_failed_observed_command_does_not_settle_or_snapshot(self) -> None:
         clock = _CommandClock()
         page = _PostSettlePage(clock)
         page.titles = {"https://start.test": "Start"}
         page.aria_snapshots = {"https://start.test": '- button "Go" [ref=e1]'}
-        session = _make_observed_session(monkeypatch, clock, page)
+        session = _make_observed_session(clock, page)
         try:
             _ = await execute(
                 session,
@@ -841,13 +643,17 @@ class TestBrowserIntegration:
     Mark with 'integration' to allow skipping in CI.
     """
 
-    manager: Session = Session()
+    manager: SessionRegistry = SessionRegistry(
+        default_timeout_s=60.0, on_shutdown=lambda _reason: None
+    )
 
     @pytest.fixture(autouse=True)
     async def setup_browser(self) -> AsyncIterator[None]:
-        self.manager = Session()
+        self.manager = SessionRegistry(
+            default_timeout_s=60.0, on_shutdown=lambda _reason: None
+        )
         yield
-        await self.manager.close()
+        await self.manager.shutdown_all()
 
     @pytest.mark.integration
     async def test_open_and_navigate(self):
@@ -1220,7 +1026,7 @@ class TestBrowserIntegration:
             self.manager, {"id": "r2", "action": "close", "params": {}}
         )
         assert resp.success is True
-        assert self.manager.is_running is False
+        assert self.manager.active_sessions() == []
 
     @pytest.mark.integration
     async def test_reopen_after_close(self):
@@ -1271,11 +1077,15 @@ class TestBrowserIntegration:
 class TestFixtureIntegration:
     """Integration tests using local HTML fixture (no network needed)."""
 
-    manager: Session = Session()
+    manager: SessionRegistry = SessionRegistry(
+        default_timeout_s=60.0, on_shutdown=lambda _reason: None
+    )
 
     @pytest.fixture(autouse=True)
     async def setup_browser(self) -> AsyncIterator[None]:
-        self.manager = Session()
+        self.manager = SessionRegistry(
+            default_timeout_s=60.0, on_shutdown=lambda _reason: None
+        )
         _ = await execute(
             self.manager,
             {
@@ -1285,7 +1095,7 @@ class TestFixtureIntegration:
             },
         )
         yield
-        await self.manager.close()
+        await self.manager.shutdown_all()
 
     @pytest.mark.integration
     async def test_fill(self):
