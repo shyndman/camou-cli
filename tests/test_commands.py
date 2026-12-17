@@ -21,13 +21,16 @@ from camoufox_cli.browser import (
 )
 from camoufox_cli.observation import SettleConfig
 from camoufox_cli.protocol import (
+    CloseCommand,
     ErrorResponse,
     OkResponse,
     Response,
     SessionsCommand,
     decode_command_line,
 )
-from camoufox_cli.sessions import Session, SessionRegistry, execute_action
+from camoufox_cli.sessions import SessionRegistry
+from camoufox_cli.sessions._actions import execute_action
+from camoufox_cli.sessions._session import Session
 
 from .fake_browser import FAST_SETTLE_CONFIG, FakeBrowserLauncher, FakeIdentityProvider
 
@@ -43,7 +46,7 @@ async def execute(
         return parsed
     if isinstance(target, SessionRegistry):
         return await target.dispatch(parsed)
-    assert not isinstance(parsed, SessionsCommand)
+    assert not isinstance(parsed, (SessionsCommand, CloseCommand))
     return await execute_action(target, parsed)
 
 

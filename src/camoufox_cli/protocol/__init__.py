@@ -2,6 +2,7 @@
 
 from ._codec import (
     MAX_COMMAND_LINE_BYTES,
+    UNKNOWN_COMMAND_ID,
     decode_command_line,
     decode_response,
     encode_command,
@@ -37,6 +38,7 @@ from ._commands import (
     ScrollParams,
     SelectCommand,
     SelectParams,
+    SessionActionCommand,
     SessionCommand,
     SessionCommandBase,
     SessionsCommand,
@@ -98,6 +100,7 @@ __all__ = [
     "ScrollParams",
     "SelectCommand",
     "SelectParams",
+    "SessionActionCommand",
     "SessionCommand",
     "SessionCommandBase",
     "SessionInfo",
@@ -111,6 +114,7 @@ __all__ = [
     "TextParams",
     "TitleCommand",
     "TypeCommand",
+    "UNKNOWN_COMMAND_ID",
     "UrlCommand",
     "WaitCommand",
     "WaitParams",

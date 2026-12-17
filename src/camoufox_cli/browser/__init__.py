@@ -1,12 +1,6 @@
-"""Browser runtime, launch configuration, persistent identity, and proxy helpers."""
+"""Browser runtime, launch configuration, and external launcher/identity seams."""
 
-from ._identity import (
-    IDENTITY_FILENAME,
-    Geo,
-    IdentityProvider,
-    load_or_create,
-    to_launch_kwargs,
-)
+from ._identity import Geo, IdentityProvider
 from ._launch_config import (
     FLAG_CLONE_FROM,
     FLAG_HEADED,
@@ -17,14 +11,8 @@ from ._launch_config import (
     BrowserLaunchConfig,
     LaunchConfigConflictError,
 )
-from ._proxy import (
-    ProxySettings,
-    format_proxy_url_with_auth,
-    parse_proxy_settings,
-)
 from ._runtime import (
     DEFAULT_BROWSER_LAUNCHER,
-    PROFILE_LOCK_FILES,
     BrowserLauncher,
     BrowserLaunchRequest,
     BrowserLaunchResult,
@@ -48,14 +36,7 @@ __all__ = [
     "FLAG_PERSISTENT",
     "FLAG_PROXY",
     "Geo",
-    "IDENTITY_FILENAME",
     "IdentityProvider",
     "LaunchConfigConflictError",
     "LaunchedBrowser",
-    "PROFILE_LOCK_FILES",
-    "ProxySettings",
-    "format_proxy_url_with_auth",
-    "load_or_create",
-    "parse_proxy_settings",
-    "to_launch_kwargs",
 ]

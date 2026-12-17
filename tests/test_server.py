@@ -43,7 +43,8 @@ from camoufox_cli.protocol import (
     decode_response,
 )
 from camoufox_cli.server import DaemonServer
-from camoufox_cli.sessions import IdleTimer, SessionRegistry
+from camoufox_cli.sessions import SessionRegistry
+from camoufox_cli.sessions._registry import IdleTimer
 from camoufox_cli.types import Tab, resolve_runtime_paths
 
 from .fake_browser import (

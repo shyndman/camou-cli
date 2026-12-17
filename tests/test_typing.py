@@ -1,6 +1,7 @@
-"""Tests for humanized and non-humanized typing via public Session execution."""
+"""Tests for humanized and non-humanized typing via Session action execution."""
 
 from collections.abc import AsyncIterator
+from typing import NamedTuple
 
 import pytest
 
@@ -13,7 +14,8 @@ from camoufox_cli.protocol import (
     RefTextParams,
     TypeCommand,
 )
-from camoufox_cli.sessions import Session, execute_action
+from camoufox_cli.sessions._actions import execute_action
+from camoufox_cli.sessions._session import Session
 
 from .fake_browser import (
     FAST_SETTLE_CONFIG,
@@ -23,8 +25,13 @@ from .fake_browser import (
 )
 
 
+class _TypingFixture(NamedTuple):
+    session: Session
+    tab: FakeTab
+
+
 @pytest.fixture
-async def fake_session() -> AsyncIterator[tuple[Session, FakeTab]]:
+async def fake_session() -> AsyncIterator[_TypingFixture]:
     launcher = FakeBrowserLauncher()
     runtime = BrowserRuntime(browser_id="typing", browser_launcher=launcher)
     session = Session(name="typing", browser=runtime, settle_config=FAST_SETTLE_CONFIG)
@@ -34,68 +41,60 @@ async def fake_session() -> AsyncIterator[tuple[Session, FakeTab]]:
     )
     assert isinstance(resp, OkResponse)
     try:
-        yield session, launcher.last_browser("typing").tabs[0]
+        yield _TypingFixture(
+            session=session, tab=launcher.last_browser("typing").tabs[0]
+        )
     finally:
         await runtime.close()
 
 
-async def test_type_humanized_presses_with_dwell(
-    fake_session: tuple[Session, FakeTab],
-) -> None:
-    session, tab = fake_session
+async def test_type_humanized_presses_with_dwell(fake_session: _TypingFixture) -> None:
     resp = await execute_action(
-        session,
+        fake_session.session,
         TypeCommand(id="r1", params=RefTextParams(ref="@e1", text="hi there")),
     )
     assert isinstance(resp, OkResponse)
-    assert tab.sequential_text == []
-    assert tab.key_presses
+    assert fake_session.tab.sequential_text == []
+    assert fake_session.tab.key_presses
     assert all(
         press.selector == "aria-ref=e1" and press.delay is not None
-        for press in tab.key_presses
+        for press in fake_session.tab.key_presses
     )
 
 
 async def test_type_no_humanize_uses_press_sequentially(
-    fake_session: tuple[Session, FakeTab],
+    fake_session: _TypingFixture,
 ) -> None:
-    session, tab = fake_session
     resp = await execute_action(
-        session,
+        fake_session.session,
         TypeCommand(
             id="r1",
             params=RefTextParams(ref="@e1", text="hi", humanize=False),
         ),
     )
     assert isinstance(resp, OkResponse)
-    assert tab.sequential_text == [RecordedTextInput("aria-ref=e1", "hi")]
-    assert tab.key_presses == []
+    assert fake_session.tab.sequential_text == [RecordedTextInput("aria-ref=e1", "hi")]
+    assert fake_session.tab.key_presses == []
 
 
-async def test_fill_humanized_clears_then_types(
-    fake_session: tuple[Session, FakeTab],
-) -> None:
-    session, tab = fake_session
+async def test_fill_humanized_clears_then_types(fake_session: _TypingFixture) -> None:
     resp = await execute_action(
-        session,
+        fake_session.session,
         FillCommand(id="r1", params=RefTextParams(ref="@e1", text="abc")),
     )
     assert isinstance(resp, OkResponse)
-    assert tab.filled_text == [RecordedTextInput("aria-ref=e1", "")]
-    assert tab.key_presses
+    assert fake_session.tab.filled_text == [RecordedTextInput("aria-ref=e1", "")]
+    assert fake_session.tab.key_presses
 
 
-async def test_fill_no_humanize_sets_value(
-    fake_session: tuple[Session, FakeTab],
-) -> None:
-    session, tab = fake_session
+async def test_fill_no_humanize_sets_value(fake_session: _TypingFixture) -> None:
     resp = await execute_action(
-        session,
+        fake_session.session,
         FillCommand(
             id="r1",
             params=RefTextParams(ref="@e1", text="abc", humanize=False),
         ),
     )
     assert isinstance(resp, OkResponse)
-    assert tab.filled_text == [RecordedTextInput("aria-ref=e1", "abc")]
-    assert tab.key_presses == []
+    assert fake_session.tab.filled_text == [RecordedTextInput("aria-ref=e1", "abc")]
+    assert fake_session.tab.key_presses == []

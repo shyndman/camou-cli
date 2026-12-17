@@ -19,16 +19,15 @@ from camoufox_cli.browser import (
     FLAG_NO_GEOIP,
     FLAG_PERSISTENT,
     FLAG_PROXY,
-    PROFILE_LOCK_FILES,
     BrowserLaunchConfig,
     BrowserLaunchRequest,
     BrowserLaunchResult,
     BrowserRuntime,
     LaunchConfigConflictError,
-    ProxySettings,
 )
-from camoufox_cli.sessions import Session
-from camoufox_cli.sessions._session import _MAX_HISTORY
+from camoufox_cli.browser._proxy import ProxySettings
+from camoufox_cli.browser._runtime import PROFILE_LOCK_FILES
+from camoufox_cli.sessions._session import _MAX_HISTORY, Session
 
 from .fake_browser import FakeBrowserLauncher, FakeIdentityProvider, FakeTab
 

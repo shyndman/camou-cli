@@ -23,6 +23,7 @@ from .foundation.runtime_guard import (
 from .observation import DEFAULT_SETTLE_CONFIG, SettleConfig
 from .protocol import (
     MAX_COMMAND_LINE_BYTES,
+    UNKNOWN_COMMAND_ID,
     ErrorResponse,
     Response,
     decode_command_line,
@@ -151,7 +152,7 @@ class DaemonServer:
         try:
             raw_line = await reader.readline()
         except ValueError as e:
-            return error_response("?", f"Invalid request frame: {e}")
+            return error_response(UNKNOWN_COMMAND_ID, f"Invalid request frame: {e}")
 
         line = raw_line.decode("utf-8").strip()
         if not line:

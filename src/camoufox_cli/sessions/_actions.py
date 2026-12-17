@@ -46,7 +46,7 @@ from ..protocol import (
     ScrollParams,
     SelectCommand,
     SelectParams,
-    SessionCommand,
+    SessionActionCommand,
     SnapshotCommand,
     SnapshotParams,
     SwitchCommand,
@@ -87,7 +87,7 @@ _OBSERVED_ACTIONS = frozenset(
 )
 
 
-async def execute_action(session: Session, command: SessionCommand) -> Response:
+async def execute_action(session: Session, command: SessionActionCommand) -> Response:
     """Execute a validated Session command, applying observation and Tab diffs."""
     try:
         if command.action in _OBSERVED_ACTIONS:
@@ -125,7 +125,9 @@ async def _inject_tab_changes(session: Session, response: Response) -> None:
         response.data.tabs = changed_tabs
 
 
-async def _execute_observed(session: Session, command: SessionCommand) -> Response:
+async def _execute_observed(
+    session: Session, command: SessionActionCommand
+) -> Response:
     """Run an action with post-action settling and snapshot diffing/capture."""
     logger.info(
         "Executing observed command %s (%s) for session=%s browser=%s",
@@ -148,7 +150,7 @@ async def _execute_observed(session: Session, command: SessionCommand) -> Respon
 
 async def _apply_post_settle_updates(
     session: Session,
-    command: SessionCommand,
+    command: SessionActionCommand,
     response: OkResponse,
     settled: SettledTab,
 ) -> None:
@@ -181,7 +183,7 @@ async def _apply_post_settle_updates(
         response.data.snapshot_unchanged = True
 
 
-async def _dispatch(session: Session, cmd: SessionCommand) -> Response:
+async def _dispatch(session: Session, cmd: SessionActionCommand) -> Response:
     match cmd:
         case OpenCommand():
             return await _cmd_open(session, cmd.id, cmd.params)
@@ -231,8 +233,6 @@ async def _dispatch(session: Session, cmd: SessionCommand) -> Response:
             return await _cmd_close_tab(session, cmd.id)
         case CookiesCommand():
             return await _cmd_cookies(session, cmd.id, cmd.params)
-        case _:
-            return error_response(cmd.id, f"Unknown action: {cmd.action}")
 
 
 # ---------------------------------------------------------------------------

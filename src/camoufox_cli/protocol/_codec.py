@@ -11,6 +11,7 @@ from ._commands import Command, command_adapter
 from ._responses import ErrorResponse, Response, error_response, response_adapter
 
 MAX_COMMAND_LINE_BYTES: int = 1024 * 1024
+UNKNOWN_COMMAND_ID: str = "?"
 
 _UNKNOWN_ACTION_ERRORS: frozenset[str] = frozenset(
     {"union_tag_invalid", "union_tag_not_found"}
@@ -44,15 +45,15 @@ def decode_command_line(line: str) -> Command | ErrorResponse:
 def _validation_error_to_response(raw_line: str, exc: ValidationError) -> ErrorResponse:
     err = exc.errors()[0]
     if err["type"] == "json_invalid":
-        return error_response("?", f"Invalid JSON: {err['msg']}")
+        return error_response(UNKNOWN_COMMAND_ID, f"Invalid JSON: {err['msg']}")
 
     parsed = cast(object, json.loads(raw_line))
     if isinstance(parsed, dict):
         raw_dict = cast(dict[str, object], parsed)
-        cmd_id = str(raw_dict.get("id", "?"))
+        cmd_id = str(raw_dict.get("id", UNKNOWN_COMMAND_ID))
         action = raw_dict.get("action")
     else:
-        cmd_id, action = "?", None
+        cmd_id, action = UNKNOWN_COMMAND_ID, None
 
     if err["type"] in _UNKNOWN_ACTION_ERRORS:
         return error_response(cmd_id, f"Unknown action: {action}")
