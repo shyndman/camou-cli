@@ -20,7 +20,6 @@ from typing import Self
 
 import filelock
 
-from ..protocol import MAX_COMMAND_LINE_BYTES
 from ..types import RuntimePaths
 from .fs import FileIdentity, file_identity, unlink_if_owned
 
@@ -107,7 +106,7 @@ class DaemonRuntimeGuard:
             Coroutine[object, object, None],
         ],
         *,
-        limit: int = MAX_COMMAND_LINE_BYTES,
+        limit: int,
     ) -> asyncio.Server:
         """Unlink any stale socket path and bind an async Unix stream server.
 

@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import uuid
 from collections.abc import Awaitable, Callable
-from typing import cast
+from typing import NamedTuple, cast
 
 from playwright.async_api import BrowserContext, Page
 from playwright.async_api import Error as PlaywrightError
@@ -60,6 +60,21 @@ class FakeIdentityProvider:
         return self._geo_by_proxy.get(proxy_url)
 
 
+class RecordedKeyPress(NamedTuple):
+    """One recorded ``Locator.press`` call on a ``FakeTab``."""
+
+    selector: str
+    key: str
+    delay: float | None
+
+
+class RecordedTextInput(NamedTuple):
+    """One recorded ``Locator.fill`` or ``press_sequentially`` call."""
+
+    selector: str
+    text: str
+
+
 class FakeLocator:
     """In-memory stand-in for Playwright ``Locator``."""
 
@@ -72,13 +87,13 @@ class FakeLocator:
         return self._tab.aria_snapshot
 
     async def press(self, key: str, delay: float | None = None) -> None:
-        self._tab.key_presses.append((self.selector, key, delay))
+        self._tab.key_presses.append(RecordedKeyPress(self.selector, key, delay))
 
     async def press_sequentially(self, text: str) -> None:
-        self._tab.sequential_text.append((self.selector, text))
+        self._tab.sequential_text.append(RecordedTextInput(self.selector, text))
 
     async def fill(self, text: str) -> None:
-        self._tab.filled_text.append((self.selector, text))
+        self._tab.filled_text.append(RecordedTextInput(self.selector, text))
 
 
 class FakeTab:
@@ -103,9 +118,9 @@ class FakeTab:
         self.closed: bool = False
         self.brought_to_front_count: int = 0
         self.goto_urls: list[str] = []
-        self.key_presses: list[tuple[str, str, float | None]] = []
-        self.sequential_text: list[tuple[str, str]] = []
-        self.filled_text: list[tuple[str, str]] = []
+        self.key_presses: list[RecordedKeyPress] = []
+        self.sequential_text: list[RecordedTextInput] = []
+        self.filled_text: list[RecordedTextInput] = []
         self.main_frame: object = object()
         self._closed_event: asyncio.Event = asyncio.Event()
         self._listeners: dict[str, list[Callable[[Page], object]]] = {}

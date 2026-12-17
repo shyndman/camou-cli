@@ -21,7 +21,8 @@ from typing import ClassVar, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from ._proxy import format_proxy_url_with_auth, parse_locale_kwarg
+from ._launch_config import parse_locale_kwarg
+from ._proxy import format_proxy_url_with_auth
 
 logger = logging.getLogger(__name__)
 
@@ -148,20 +149,6 @@ class CamoufoxIdentityProvider:
 DEFAULT_IDENTITY_PROVIDER: IdentityProvider = CamoufoxIdentityProvider()
 
 
-def _host_os() -> str:
-    if sys.platform.startswith("win"):
-        return "windows"
-    if sys.platform == "darwin":
-        return "macos"
-    return "linux"
-
-
-def _write(path: Path, identity: Identity) -> None:
-    _ = path.write_text(
-        identity.model_dump_json(by_alias=True, exclude_none=True, indent=2)
-    )
-
-
 def load_or_create(
     persistent_dir: str,
     locale: str | None,
@@ -216,6 +203,39 @@ def load_or_create(
     return identity
 
 
+def to_launch_kwargs(identity: Identity) -> dict[str, object]:
+    """Translate identity into kwargs for ``AsyncCamoufox(**kwargs)``.
+
+    Returns fingerprint/os/config (always) and locale (when set). Does NOT
+    set persistent_context/user_data_dir — the caller handles those.
+    """
+    kwargs: dict[str, object] = {
+        "fingerprint": identity.fingerprint,
+        "os": identity.os,
+        "config": identity.config.model_dump(by_alias=True, exclude_none=True),
+    }
+
+    parsed_locale = parse_locale_kwarg(identity.locale)
+    if parsed_locale is not None:
+        kwargs["locale"] = parsed_locale
+
+    return kwargs
+
+
+def _host_os() -> str:
+    if sys.platform.startswith("win"):
+        return "windows"
+    if sys.platform == "darwin":
+        return "macos"
+    return "linux"
+
+
+def _write(path: Path, identity: Identity) -> None:
+    _ = path.write_text(
+        identity.model_dump_json(by_alias=True, exclude_none=True, indent=2)
+    )
+
+
 def _apply_cli_overrides(
     identity: Identity,
     locale: str | None,
@@ -262,22 +282,3 @@ def _merge_geo(config: Config, derived: Geo | None) -> bool:
         changed = True
 
     return changed
-
-
-def to_launch_kwargs(identity: Identity) -> dict[str, object]:
-    """Translate identity into kwargs for ``AsyncCamoufox(**kwargs)``.
-
-    Returns fingerprint/os/config (always) and locale (when set). Does NOT
-    set persistent_context/user_data_dir — the caller handles those.
-    """
-    kwargs: dict[str, object] = {
-        "fingerprint": identity.fingerprint,
-        "os": identity.os,
-        "config": identity.config.model_dump(by_alias=True, exclude_none=True),
-    }
-
-    parsed_locale = parse_locale_kwarg(identity.locale)
-    if parsed_locale is not None:
-        kwargs["locale"] = parsed_locale
-
-    return kwargs

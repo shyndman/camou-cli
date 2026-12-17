@@ -20,8 +20,12 @@ from ._identity import (
     load_or_create,
     to_launch_kwargs,
 )
-from ._launch_config import BrowserLaunchConfig, LaunchConfigConflictError
-from ._proxy import parse_locale_kwarg, parse_proxy_settings
+from ._launch_config import (
+    BrowserLaunchConfig,
+    LaunchConfigConflictError,
+    parse_locale_kwarg,
+)
+from ._proxy import parse_proxy_settings
 
 logger = logging.getLogger(__name__)
 

@@ -15,7 +15,12 @@ from camoufox_cli.protocol import (
 )
 from camoufox_cli.sessions import Session, execute_action
 
-from .fake_browser import FAST_SETTLE_CONFIG, FakeBrowserLauncher, FakeTab
+from .fake_browser import (
+    FAST_SETTLE_CONFIG,
+    FakeBrowserLauncher,
+    FakeTab,
+    RecordedTextInput,
+)
 
 
 @pytest.fixture
@@ -46,7 +51,8 @@ async def test_type_humanized_presses_with_dwell(
     assert tab.sequential_text == []
     assert tab.key_presses
     assert all(
-        sel == "aria-ref=e1" and delay is not None for sel, _, delay in tab.key_presses
+        press.selector == "aria-ref=e1" and press.delay is not None
+        for press in tab.key_presses
     )
 
 
@@ -62,7 +68,7 @@ async def test_type_no_humanize_uses_press_sequentially(
         ),
     )
     assert isinstance(resp, OkResponse)
-    assert tab.sequential_text == [("aria-ref=e1", "hi")]
+    assert tab.sequential_text == [RecordedTextInput("aria-ref=e1", "hi")]
     assert tab.key_presses == []
 
 
@@ -75,7 +81,7 @@ async def test_fill_humanized_clears_then_types(
         FillCommand(id="r1", params=RefTextParams(ref="@e1", text="abc")),
     )
     assert isinstance(resp, OkResponse)
-    assert tab.filled_text == [("aria-ref=e1", "")]
+    assert tab.filled_text == [RecordedTextInput("aria-ref=e1", "")]
     assert tab.key_presses
 
 
@@ -91,5 +97,5 @@ async def test_fill_no_humanize_sets_value(
         ),
     )
     assert isinstance(resp, OkResponse)
-    assert tab.filled_text == [("aria-ref=e1", "abc")]
+    assert tab.filled_text == [RecordedTextInput("aria-ref=e1", "abc")]
     assert tab.key_presses == []

@@ -36,6 +36,7 @@ from camoufox_cli.protocol import (
     CloseTabCommand,
     Command,
     CookiesCommand,
+    ErrorResponse,
     EvalCommand,
     FillCommand,
     ForwardCommand,
@@ -58,8 +59,9 @@ from camoufox_cli.protocol import (
     TypeCommand,
     UrlCommand,
     WaitCommand,
-    command_adapter,
-    response_adapter,
+    decode_command_line,
+    decode_response,
+    encode_command,
 )
 from camoufox_cli.types import Flags, Tab
 
@@ -173,7 +175,7 @@ class TestCli:
         monkeypatch.setattr(ops, "ensure_daemon", fail_ensure)
         result = runner.invoke(app, ["--runtime-dir", str(tmp_path), "--json", "close"])
         assert result.exit_code == 0
-        payload = response_adapter.validate_json(result.output)
+        payload = decode_response(result.output)
         assert isinstance(payload, OkResponse)
         assert payload.data is not None
         assert payload.data.closed is True
@@ -184,12 +186,10 @@ class TestCli:
         assert "command" not in cap
 
     def test_close_wire_rejects_all_param(self):
-        from pydantic import ValidationError
-
-        with pytest.raises(ValidationError):
-            _ = command_adapter.validate_python(
-                {"id": "r1", "action": "close", "params": {"all": True}}
-            )
+        resp = decode_command_line(
+            json.dumps({"id": "r1", "action": "close", "params": {"all": True}})
+        )
+        assert isinstance(resp, ErrorResponse)
 
     # --- Snapshot ---
     def test_snapshot_basic(self, cap: dict[str, object]):
@@ -496,7 +496,7 @@ class TestCli:
 
         wire = cast(
             "dict[str, JsonValue]",
-            json.loads(command_adapter.dump_json(cmd, exclude_none=True)),
+            json.loads(encode_command(cmd)),
         )
         assert wire["params"] == {"url": "https://x", "timeout": 1800.0}
 
@@ -525,7 +525,7 @@ class TestCli:
         assert isinstance(cmd, OpenCommand)
         wire = cast(
             "dict[str, JsonValue]",
-            json.loads(command_adapter.dump_json(cmd, exclude_none=True)),
+            json.loads(encode_command(cmd)),
         )
         assert wire["params"] == {
             "url": "https://x",

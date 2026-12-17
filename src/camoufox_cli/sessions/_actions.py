@@ -88,11 +88,12 @@ _OBSERVED_ACTIONS = frozenset(
 
 
 async def execute_action(session: Session, command: SessionCommand) -> Response:
-    """Execute a validated Session command, applying post-action observation."""
+    """Execute a validated Session command, applying observation and Tab diffs."""
     try:
         if command.action in _OBSERVED_ACTIONS:
-            return await _execute_observed(session, command)
-        return await _dispatch(session, command)
+            response = await _execute_observed(session, command)
+        else:
+            response = await _dispatch(session, command)
     except Exception as e:
         logger.exception(
             "Command %s (%s) failed for session=%s browser=%s",
@@ -102,6 +103,26 @@ async def execute_action(session: Session, command: SessionCommand) -> Response:
             session.browser_id,
         )
         return error_response(command.id, str(e))
+
+    if session.is_running:
+        await _inject_tab_changes(session, response)
+
+    return response
+
+
+async def _inject_tab_changes(session: Session, response: Response) -> None:
+    """Attach updated owned Tab metadata when the Session's Tab set changed."""
+    if not isinstance(response, OkResponse):
+        return
+
+    changed_tabs = await session.tabs_if_changed()
+    if changed_tabs is None:
+        return
+
+    if response.data is None:
+        response.data = ResponseData()
+    if response.data.tabs is None:
+        response.data.tabs = changed_tabs
 
 
 async def _execute_observed(session: Session, command: SessionCommand) -> Response:

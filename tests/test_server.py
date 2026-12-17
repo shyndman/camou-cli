@@ -40,7 +40,7 @@ from camoufox_cli.protocol import (
     SessionInfo,
     TabsCommand,
     UrlCommand,
-    response_adapter,
+    decode_response,
 )
 from camoufox_cli.server import DaemonServer
 from camoufox_cli.sessions import IdleTimer, SessionRegistry
@@ -193,7 +193,7 @@ async def _send_async_command(
         writer.write((json.dumps(cmd) + "\n").encode("utf-8"))
         await writer.drain()
         data = await reader.readuntil(b"\n")
-        return response_adapter.validate_json(data.decode("utf-8").strip())
+        return decode_response(data.decode("utf-8").strip())
     finally:
         writer.close()
         await writer.wait_closed()

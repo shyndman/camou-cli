@@ -1,11 +1,8 @@
 """Browser runtime, launch configuration, persistent identity, and proxy helpers."""
 
 from ._identity import (
-    DEFAULT_IDENTITY_PROVIDER,
     IDENTITY_FILENAME,
-    Config,
     Geo,
-    Identity,
     IdentityProvider,
     load_or_create,
     to_launch_kwargs,
@@ -43,9 +40,7 @@ __all__ = [
     "BrowserLauncher",
     "BrowserRuntime",
     "CamoufoxLauncher",
-    "Config",
     "DEFAULT_BROWSER_LAUNCHER",
-    "DEFAULT_IDENTITY_PROVIDER",
     "FLAG_CLONE_FROM",
     "FLAG_HEADED",
     "FLAG_LOCALE",
@@ -54,7 +49,6 @@ __all__ = [
     "FLAG_PROXY",
     "Geo",
     "IDENTITY_FILENAME",
-    "Identity",
     "IdentityProvider",
     "LaunchConfigConflictError",
     "LaunchedBrowser",
