@@ -12,7 +12,7 @@ camou forward                 # Go forward in the active Tab
 camou reload                  # Reload the active Tab
 camou url                     # Print active Tab URL
 camou title                   # Print active Tab title
-camou close                   # Close current Session (and its Browser if no Sessions remain)
+camou quit                    # Close current Session (and its Browser if no Sessions remain)
 ```
 
 ## Snapshot (DOM Analysis)
@@ -75,12 +75,12 @@ camou wait --url "*/dashboard" # Wait for URL pattern
 
 ## Tabs
 
-Each Session owns its own Tabs, including popups opened from its Tabs. `tabs`, `switch`, and `close-tab` only see and affect Tabs owned by the current Session.
+Each Session owns its own Tabs, including popups opened from its Tabs. `tabs`, `switch`, and `close` only see and affect Tabs owned by the current Session.
 
 ```bash
 camou --session <id> tabs      # List open Tabs in the Session
 camou --session <id> switch 0  # Switch to a Tab in the Session (zero-based index)
-camou --session <id> close-tab # Close active Tab
+camou --session <id> close     # Close active Tab
 ```
 
 Closing a Session's last Tab closes that Session; when 0 Sessions remain on its Browser, the Browser closes.
@@ -102,14 +102,14 @@ camou sessions                                            # List active Sessions
 camou sessions --persistent                               # List on-disk persistent profiles
 camou --session <id> <cmd>                                # Run command in a named Session
 camou --share <name> --session <id> open <url>            # Start/join a Shared Browser as a Tenant Session
-camou --session <id> close                                # Close only this Session
+camou --session <id> quit                                 # Close only this Session
 ```
 
 - **Standalone Session (default):** When starting a new Session without `--share`, `open` launches a Standalone Session with its own exclusive Browser (default `--session` is `default`). Other Sessions cannot join a Standalone Session.
 - **Shared Browser (`--share <name>`):** Requires `--session <id>`. Primary purpose is resource reduction — peer Tenant Sessions share one Browser process instead of launching one per agent (with a shared cookie jar, fingerprint, and proxy as a consequence).
 - **After first `open`:** Once a Tenant Session is attached with `--share <name>`, subsequent commands (including `open`) only need `--session <id>` and keep using that Shared Browser. Repeating the same `--share <name>` is a no-op; passing a different `--share` fails.
 - **Namespace:** Active Session names and Shared Browser names share one flat namespace; collisions fail loudly.
-- **Shutdown:** `close` closes only the targeted Session and its Tabs. When 0 Sessions remain on a Browser, that Browser closes; when 0 Browsers remain on the daemon, the daemon exits.
+- **Shutdown:** `quit` closes only the targeted Session and its Tabs. When 0 Sessions remain on a Browser, that Browser closes; when 0 Browsers remain on the daemon, the daemon exits.
 
 ## JavaScript
 

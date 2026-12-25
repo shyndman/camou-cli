@@ -89,7 +89,7 @@ def daemon(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     # Shut down daemon
     with contextlib.suppress(Exception):
         _ = send_command(
-            paths.socket_path, {"id": "teardown", "action": "close", "params": {}}
+            paths.socket_path, {"id": "teardown", "action": "quit", "params": {}}
         )
     thread.join(timeout=10)
 
@@ -295,7 +295,7 @@ class TestE2E:
 
         resp = send_command(
             paths.socket_path,
-            {"id": "r1", "action": "close", "session": "only", "params": {}},
+            {"id": "r1", "action": "quit", "session": "only", "params": {}},
         )
         assert resp.success is True
 
@@ -415,7 +415,7 @@ class TestE2E:
                     paths.socket_path,
                     {
                         "id": "ca",
-                        "action": "close",
+                        "action": "quit",
                         "session": "session-a",
                         "params": {},
                     },
@@ -425,7 +425,7 @@ class TestE2E:
                     paths.socket_path,
                     {
                         "id": "cb",
-                        "action": "close",
+                        "action": "quit",
                         "session": "session-b",
                         "params": {},
                     },
@@ -504,7 +504,7 @@ class TestE2E:
             assert ok(
                 send_command(
                     paths.socket_path,
-                    {"id": "cl", "action": "close", "session": "long", "params": {}},
+                    {"id": "cl", "action": "quit", "session": "long", "params": {}},
                 )
             ).success
             thread.join(timeout=10)
@@ -519,7 +519,7 @@ class TestE2E:
                         paths.socket_path,
                         {
                             "id": "cl2",
-                            "action": "close",
+                            "action": "quit",
                             "session": "long",
                             "params": {},
                         },
@@ -806,7 +806,7 @@ class TestE2E:
             assert ok(
                 send_command(
                     paths.socket_path,
-                    {"id": "ct1", "action": "close-tab", "session": "w1", "params": {}},
+                    {"id": "ct1", "action": "close", "session": "w1", "params": {}},
                 )
             ).success
             assert len(shared_ctx.pages) == 1
@@ -821,7 +821,7 @@ class TestE2E:
             assert ok(
                 send_command(
                     paths.socket_path,
-                    {"id": "cw2", "action": "close", "session": "w2", "params": {}},
+                    {"id": "cw2", "action": "quit", "session": "w2", "params": {}},
                 )
             ).success
             thread.join(timeout=10)
@@ -836,7 +836,7 @@ class TestE2E:
                             paths.socket_path,
                             {
                                 "id": f"c_{sess}",
-                                "action": "close",
+                                "action": "quit",
                                 "session": sess,
                                 "params": {},
                             },
@@ -917,7 +917,7 @@ class TestE2E:
             assert ok(
                 send_command(
                     paths.socket_path,
-                    {"id": "cl", "action": "close", "session": "long", "params": {}},
+                    {"id": "cl", "action": "quit", "session": "long", "params": {}},
                 )
             ).success
             thread.join(timeout=10)
@@ -929,7 +929,7 @@ class TestE2E:
                         paths.socket_path,
                         {
                             "id": "cl2",
-                            "action": "close",
+                            "action": "quit",
                             "session": "long",
                             "params": {},
                         },

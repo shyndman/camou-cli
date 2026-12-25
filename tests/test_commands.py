@@ -21,9 +21,9 @@ from camou_cli.browser import (
 )
 from camou_cli.observation import SettleConfig
 from camou_cli.protocol import (
-    CloseCommand,
     ErrorResponse,
     OkResponse,
+    QuitCommand,
     Response,
     SessionsCommand,
     decode_command_line,
@@ -46,7 +46,7 @@ async def execute(
         return parsed
     if isinstance(target, SessionRegistry):
         return await target.dispatch(parsed)
-    assert not isinstance(parsed, (SessionsCommand, CloseCommand))
+    assert not isinstance(parsed, (SessionsCommand, QuitCommand))
     return await execute_action(target, parsed)
 
 
@@ -112,15 +112,15 @@ class TestBrowserNotLaunched:
         )
         assert resp.success is False
 
-    async def test_close_succeeds_via_registry(self) -> None:
-        """Close on an inactive Session succeeds cleanly through SessionRegistry."""
+    async def test_quit_succeeds_via_registry(self) -> None:
+        """Quit on an inactive Session succeeds cleanly through SessionRegistry."""
         registry = SessionRegistry(
             default_timeout_s=60.0,
             on_shutdown=lambda _reason: None,
             browser_launcher=FakeBrowserLauncher(),
             settle_config=FAST_SETTLE_CONFIG,
         )
-        resp = await execute(registry, {"id": "r1", "action": "close", "params": {}})
+        resp = await execute(registry, {"id": "r1", "action": "quit", "params": {}})
         assert resp.success is True
 
 
@@ -251,7 +251,7 @@ class TestOpenFailure:
         assert "session=solo browser=solo shared=False" in caplog.text
         await runtime.close()
 
-    async def test_close_tab_on_last_tab_returns_closed_true(self) -> None:
+    async def test_close_on_last_tab_returns_closed_true(self) -> None:
         launcher = FakeBrowserLauncher()
         runtime = BrowserRuntime(
             browser_id="pool", shared=True, browser_launcher=launcher
@@ -268,7 +268,7 @@ class TestOpenFailure:
         )
         tab = launcher.last_browser("pool").tabs[0]
 
-        resp = await execute(session, {"id": "ct", "action": "close-tab", "params": {}})
+        resp = await execute(session, {"id": "ct", "action": "close", "params": {}})
         assert isinstance(resp, OkResponse)
         assert resp.data is not None
         assert resp.data.closed is True
@@ -1032,9 +1032,7 @@ class TestBrowserIntegration:
                 "params": {"url": "https://example.com", "headless": True},
             },
         )
-        resp = await execute(
-            self.manager, {"id": "r2", "action": "close", "params": {}}
-        )
+        resp = await execute(self.manager, {"id": "r2", "action": "quit", "params": {}})
         assert resp.success is True
         assert self.manager.active_sessions() == []
 
@@ -1049,7 +1047,7 @@ class TestBrowserIntegration:
                 "params": {"url": "https://example.com", "headless": True},
             },
         )
-        _ = await execute(self.manager, {"id": "r2", "action": "close", "params": {}})
+        _ = await execute(self.manager, {"id": "r2", "action": "quit", "params": {}})
         resp = await execute(
             self.manager,
             {
@@ -1071,7 +1069,7 @@ class TestBrowserIntegration:
                 "params": {"url": "https://example.com", "headless": True},
             },
         )
-        _ = await execute(self.manager, {"id": "r2", "action": "close", "params": {}})
+        _ = await execute(self.manager, {"id": "r2", "action": "quit", "params": {}})
         _ = await execute(
             self.manager,
             {
@@ -1580,7 +1578,7 @@ class TestFixtureIntegration:
         assert os.path.exists(snap_path)
 
         close_resp = await execute(
-            self.manager, {"id": "r2", "action": "close", "params": {}}
+            self.manager, {"id": "r2", "action": "quit", "params": {}}
         )
         assert close_resp.success is True
         assert not os.path.exists(snap_path)

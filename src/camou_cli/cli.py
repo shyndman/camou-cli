@@ -20,7 +20,6 @@ from .protocol import (
     CheckCommand,
     ClickCommand,
     CloseCommand,
-    CloseTabCommand,
     CookiesCommand,
     CookiesParams,
     ErrorResponse,
@@ -36,6 +35,7 @@ from .protocol import (
     PdfCommand,
     PressCommand,
     PressParams,
+    QuitCommand,
     RefParams,
     RefTextParams,
     ReloadCommand,
@@ -604,10 +604,10 @@ def switch(
     _run(ctx, SwitchCommand(id="r1", params=SwitchParams(index=index)))
 
 
-@app.command(name="close-tab")
-def close_tab(ctx: typer.Context) -> None:
+@app.command()
+def close(ctx: typer.Context) -> None:
     """Close the current tab."""
-    _run(ctx, CloseTabCommand(id="r1"))
+    _run(ctx, CloseCommand(id="r1"))
 
 
 # ---------------------------------------------------------------------------
@@ -698,12 +698,12 @@ def _print_persistent_profiles(
             print(f"  {s}")
 
 
-@app.command()
-def close(ctx: typer.Context) -> None:
+@app.command(name="quit")
+def quit_(ctx: typer.Context) -> None:
     """Close the current Session (and its Browser if no Sessions remain)."""
     f = cast(Flags, ctx.obj)
     sock = ops.get_socket_path(f.runtime_dir)
-    cmd = CloseCommand(id="r1", session=f.session, share=f.share)
+    cmd = QuitCommand(id="r1", session=f.session, share=f.share)
     try:
         response = ops.send_command(sock, cmd)
         print_response(response, f.json_output)

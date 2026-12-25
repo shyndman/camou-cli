@@ -34,10 +34,8 @@ from camou_cli.protocol import (
     CheckCommand,
     ClickCommand,
     CloseCommand,
-    CloseTabCommand,
     Command,
     CookiesCommand,
-    ErrorResponse,
     EvalCommand,
     FillCommand,
     ForwardCommand,
@@ -45,6 +43,7 @@ from camou_cli.protocol import (
     OkResponse,
     OpenCommand,
     PressCommand,
+    QuitCommand,
     ReloadCommand,
     ResponseData,
     ScreenshotCommand,
@@ -60,7 +59,6 @@ from camou_cli.protocol import (
     TypeCommand,
     UrlCommand,
     WaitCommand,
-    decode_command_line,
     decode_response,
     encode_command,
 )
@@ -145,7 +143,7 @@ class TestCli:
         assert result.exit_code == 0
         assert isinstance(cap["command"], TitleCommand)
 
-    def test_close(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    def test_quit(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         sent: list[tuple[str, Command]] = []
 
         def fake_send(sock_path: str, command: Command) -> OkResponse:
@@ -153,44 +151,38 @@ class TestCli:
             return OkResponse(id="r1", data=ResponseData(closed=True))
 
         def fail_ensure(_runtime_dir: str) -> None:
-            raise AssertionError("close must not spawn daemon")
+            raise AssertionError("quit must not spawn daemon")
 
         monkeypatch.setattr(ops, "send_command", fake_send)
         monkeypatch.setattr(ops, "ensure_daemon", fail_ensure)
 
         result = runner.invoke(
-            app, ["--runtime-dir", str(tmp_path), "--session", "s1", "close"]
+            app, ["--runtime-dir", str(tmp_path), "--session", "s1", "quit"]
         )
         assert result.exit_code == 0
         assert len(sent) == 1
         assert sent[0][0] == str(tmp_path / "camou-cli.sock")
-        assert isinstance(sent[0][1], CloseCommand)
+        assert isinstance(sent[0][1], QuitCommand)
         assert sent[0][1].session == "s1"
 
-    def test_close_unreachable_does_not_spawn_daemon(
+    def test_quit_unreachable_does_not_spawn_daemon(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         def fail_ensure(_runtime_dir: str) -> None:
-            raise AssertionError("close must not spawn daemon")
+            raise AssertionError("quit must not spawn daemon")
 
         monkeypatch.setattr(ops, "ensure_daemon", fail_ensure)
-        result = runner.invoke(app, ["--runtime-dir", str(tmp_path), "--json", "close"])
+        result = runner.invoke(app, ["--runtime-dir", str(tmp_path), "--json", "quit"])
         assert result.exit_code == 0
         payload = decode_response(result.output)
         assert isinstance(payload, OkResponse)
         assert payload.data is not None
         assert payload.data.closed is True
 
-    def test_close_all_flag_removed(self, cap: dict[str, object]):
-        result = runner.invoke(app, ["close", "--all"])
+    def test_quit_all_flag_removed(self, cap: dict[str, object]):
+        result = runner.invoke(app, ["quit", "--all"])
         assert result.exit_code != 0
         assert "command" not in cap
-
-    def test_close_wire_rejects_all_param(self):
-        resp = decode_command_line(
-            json.dumps({"id": "r1", "action": "close", "params": {"all": True}})
-        )
-        assert isinstance(resp, ErrorResponse)
 
     # --- Snapshot ---
     def test_snapshot_basic(self, cap: dict[str, object]):
@@ -377,10 +369,10 @@ class TestCli:
         assert isinstance(cmd, SwitchCommand)
         assert cmd.params.index == 2
 
-    def test_close_tab(self, cap: dict[str, object]):
-        result = runner.invoke(app, ["close-tab"])
+    def test_close(self, cap: dict[str, object]):
+        result = runner.invoke(app, ["close"])
         assert result.exit_code == 0
-        assert isinstance(cap["command"], CloseTabCommand)
+        assert isinstance(cap["command"], CloseCommand)
 
     # --- Cookies sub-app ---
     def test_cookies_list(self, cap: dict[str, object]):
@@ -630,12 +622,12 @@ class TestCli:
                 "team",
                 "--session",
                 "w1",
-                "close",
+                "quit",
             ],
         )
         assert res_close.exit_code == 0
         close_cmd = cap["command"]
-        assert isinstance(close_cmd, CloseCommand)
+        assert isinstance(close_cmd, QuitCommand)
         assert close_cmd.session == "w1"
         assert close_cmd.share == "team"
 

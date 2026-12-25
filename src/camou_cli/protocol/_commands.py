@@ -93,8 +93,8 @@ class TitleCommand(SessionCommandBase):
     params: _NoParams = _NoParams()
 
 
-class CloseCommand(SessionCommandBase):
-    action: Literal["close"] = "close"
+class QuitCommand(SessionCommandBase):
+    action: Literal["quit"] = "quit"
     params: _NoParams = _NoParams()
 
 
@@ -265,8 +265,8 @@ class SwitchCommand(SessionCommandBase):
     params: SwitchParams
 
 
-class CloseTabCommand(SessionCommandBase):
-    action: Literal["close-tab"] = "close-tab"
+class CloseCommand(SessionCommandBase):
+    action: Literal["close"] = "close"
     params: _NoParams = _NoParams()
 
 
@@ -322,13 +322,13 @@ SessionActionCommand = Annotated[
     | WaitCommand
     | TabsCommand
     | SwitchCommand
-    | CloseTabCommand
+    | CloseCommand
     | CookiesCommand,
     Field(discriminator="action"),
 ]
 
 SessionCommand = Annotated[
-    SessionActionCommand | CloseCommand,
+    SessionActionCommand | QuitCommand,
     Field(discriminator="action"),
 ]
 

@@ -14,7 +14,7 @@ Every browser command **MUST** include `--session <id>` (omitting it defaults to
 
 - When instructing agents to use `camou`, assign each agent a unique Session ID before it runs `camou`.
 - When given a Session ID, you **MUST** use it throughout the task.
-- Close your Session with `camou --session <id> close` when the task is complete; keep it open if the user may have follow-up instructions.
+- Close your Session with `camou --session <id> quit` when the task is complete; keep it open if the user may have follow-up instructions.
 - `camou sessions`, `camou install`, and help commands are global and need no `--session`. Examples use `task-a`; substitute your assigned identifier.
 
 ### Standalone Sessions vs. shared browsers
@@ -34,7 +34,7 @@ camou --share research --session agent-2 open https://example.org
 ### Per-Session lifecycle and launch flags
 
 - Each Session owns its own Tabs (including popups opened from its Tabs), element refs, navigation history, and `--timeout` idle timer (default `1800`s, set on that Session's first `open`).
-- `tabs`, `switch <index>` (zero-based), `close-tab`, and `close` operate only on the targeted Session.
+- `tabs`, `switch <index>` (zero-based), `close`, and `quit` operate only on the targeted Session.
 - Closing a Session's last Tab (or letting its `--timeout` expire) closes that Session. When 0 Sessions remain on a browser, that browser closes.
 - Launch flags (`--headed`, `--persistent`, `--user-data-dir`, `--proxy`, `--no-geoip`, `--locale`, `--clone-from`) configure a new browser. Passing conflicting launch flags on `open` against an already-running browser fails loudly.
 
@@ -55,7 +55,7 @@ camou --session task-a fill @e1 "user@example.com" # Returns a snapshot
 # Still no banner; the fresh snapshot identifies Submit as @e2.
 camou --session task-a click @e2
 camou --session task-a snapshot -i
-camou --session task-a close
+camou --session task-a quit
 ```
 
 ## Commands and recovery

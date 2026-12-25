@@ -19,7 +19,7 @@ from ..protocol import (
     BackCommand,
     CheckCommand,
     ClickCommand,
-    CloseTabCommand,
+    CloseCommand,
     CookiesCommand,
     CookiesParams,
     EvalCommand,
@@ -74,7 +74,7 @@ _OBSERVED_ACTIONS = frozenset(
         "forward",
         "reload",
         "switch",
-        "close-tab",
+        "close",
         "click",
         "fill",
         "type",
@@ -229,8 +229,8 @@ async def _dispatch(session: Session, cmd: SessionActionCommand) -> Response:
             return await _cmd_tabs(session, cmd.id)
         case SwitchCommand():
             return await _cmd_switch(session, cmd.id, cmd.params)
-        case CloseTabCommand():
-            return await _cmd_close_tab(session, cmd.id)
+        case CloseCommand():
+            return await _cmd_close(session, cmd.id)
         case CookiesCommand():
             return await _cmd_cookies(session, cmd.id, cmd.params)
 
@@ -472,7 +472,7 @@ async def _cmd_switch(session: Session, cmd_id: str, params: SwitchParams) -> Re
     return ok_response(cmd_id, ResponseData(tabs=await session.get_tabs()))
 
 
-async def _cmd_close_tab(session: Session, cmd_id: str) -> Response:
+async def _cmd_close(session: Session, cmd_id: str) -> Response:
     has_survivor = await session.close_current_tab()
     if not has_survivor:
         return ok_response(cmd_id, ResponseData(closed=True))

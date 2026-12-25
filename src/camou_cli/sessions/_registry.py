@@ -23,10 +23,10 @@ from ..browser import (
 )
 from ..observation import DEFAULT_SETTLE_CONFIG, SettleConfig
 from ..protocol import (
-    CloseCommand,
     Command,
     ErrorResponse,
     OpenCommand,
+    QuitCommand,
     Response,
     ResponseData,
     SessionActionCommand,
@@ -188,8 +188,8 @@ class SessionRegistry:
             return ok_response(cmd.id, ResponseData(sessions=self.active_sessions()))
         if isinstance(cmd, OpenCommand):
             return await self._handle_open(cmd)
-        if isinstance(cmd, CloseCommand):
-            return await self._handle_close(cmd)
+        if isinstance(cmd, QuitCommand):
+            return await self._handle_quit(cmd)
         return await self._handle_session_command(cmd)
 
     def active_sessions(self) -> list[SessionInfo]:
@@ -376,7 +376,7 @@ class SessionRegistry:
             if self._is_registered(entry):
                 _ = entry.idle_timer.arm()
 
-    async def _handle_close(self, cmd: CloseCommand) -> Response:
+    async def _handle_quit(self, cmd: QuitCommand) -> Response:
         """Close ``cmd.session`` (and its Browser if Standalone or last Tenant)."""
         ns_error = self._validate_namespace(cmd)
         if ns_error is not None:
@@ -384,14 +384,14 @@ class SessionRegistry:
 
         found = self._find_session(cmd.session)
         if found is None:
-            logger.info("Close requested for inactive session=%s", cmd.session)
+            logger.info("Quit requested for inactive session=%s", cmd.session)
             return ok_response(cmd.id, ResponseData(closed=True))
 
         async with found.entry.command_lock:
             if not self._is_registered(found.entry):
                 return ok_response(cmd.id, ResponseData(closed=True))
 
-            await self._teardown_session(found.entry, reason="close")
+            await self._teardown_session(found.entry, reason="quit")
 
         self._maybe_drain("last Browser closed")
         return ok_response(cmd.id, ResponseData(closed=True))

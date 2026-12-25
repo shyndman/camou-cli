@@ -6,13 +6,13 @@ import pytest
 from pydantic import ValidationError
 
 from camou_cli.protocol import (
-    CloseCommand,
     CookiesParams,
     ErrorResponse,
     FillCommand,
     OkResponse,
     OpenCommand,
     OpenParams,
+    QuitCommand,
     RefTextParams,
     ResponseData,
     SessionsCommand,
@@ -35,8 +35,8 @@ class TestCommandCodec:
         assert decoded == cmd
 
     def test_decode_with_surrounding_whitespace(self) -> None:
-        decoded = decode_command_line('  {"id": "r2", "action": "close"}  \n')
-        assert isinstance(decoded, CloseCommand)
+        decoded = decode_command_line('  {"id": "r2", "action": "quit"}  \n')
+        assert isinstance(decoded, QuitCommand)
         assert decoded.id == "r2"
 
     def test_decode_unicode(self) -> None:
@@ -94,7 +94,7 @@ class TestCommandCodec:
             ("pdf", {"path": ""}),
             ("wait", {}),
             ("switch", {}),
-            ("close", {"all": True}),
+            ("quit", {"all": True}),
         ],
     )
     def test_invalid_or_empty_params_rejected_at_wire_seam(

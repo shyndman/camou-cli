@@ -269,7 +269,7 @@ class TestLauncherAndSettleConfig:
         finally:
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "c1", "action": "close", "session": "solo", "params": {}},
+                {"id": "c1", "action": "quit", "session": "solo", "params": {}},
             )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -499,7 +499,7 @@ class TestAsyncUnixServer:
         finally:
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "close", "action": "close", "session": "default", "params": {}},
+                {"id": "close", "action": "quit", "session": "default", "params": {}},
             )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -591,13 +591,13 @@ class TestAsyncUnixServer:
         finally:
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "c1", "action": "close", "session": "slow", "params": {}},
+                {"id": "c1", "action": "quit", "session": "slow", "params": {}},
             )
             # Daemon remains alive while 'fast' is still open.
             assert not task.done()
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "c2", "action": "close", "session": "fast", "params": {}},
+                {"id": "c2", "action": "quit", "session": "fast", "params": {}},
             )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -651,7 +651,7 @@ class TestAsyncUnixServer:
             if not task.done():
                 _ = await _send_async_command(
                     server.socket_path,
-                    {"id": "c", "action": "close", "session": "keeper", "params": {}},
+                    {"id": "c", "action": "quit", "session": "keeper", "params": {}},
                 )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -700,7 +700,7 @@ class TestAsyncUnixServer:
             with contextlib.suppress(Exception):
                 _ = await _send_async_command(
                     server.socket_path,
-                    {"id": "c", "action": "close", "session": "flaky", "params": {}},
+                    {"id": "c", "action": "quit", "session": "flaky", "params": {}},
                 )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -723,7 +723,7 @@ class TestAsyncUnixServer:
         )
         close_resp = await _send_async_command(
             server.socket_path,
-            {"id": "c1", "action": "close", "session": "only", "params": {}},
+            {"id": "c1", "action": "quit", "session": "only", "params": {}},
         )
         assert isinstance(close_resp, OkResponse)
 
@@ -788,7 +788,7 @@ class TestAsyncUnixServer:
             if not task.done():
                 _ = await _send_async_command(
                     server.socket_path,
-                    {"id": "c", "action": "close", "session": "keeper", "params": {}},
+                    {"id": "c", "action": "quit", "session": "keeper", "params": {}},
                 )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -863,11 +863,11 @@ class TestSharedBrowsersAndTenantSessions:
         finally:
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "c1", "action": "close", "session": "w1", "params": {}},
+                {"id": "c1", "action": "quit", "session": "w1", "params": {}},
             )
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "c2", "action": "close", "session": "w2", "params": {}},
+                {"id": "c2", "action": "quit", "session": "w2", "params": {}},
             )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -1004,11 +1004,11 @@ class TestSharedBrowsersAndTenantSessions:
         finally:
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "cs", "action": "close", "session": "solo", "params": {}},
+                {"id": "cs", "action": "quit", "session": "solo", "params": {}},
             )
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "cw", "action": "close", "session": "w1", "params": {}},
+                {"id": "cw", "action": "quit", "session": "w1", "params": {}},
             )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -1084,7 +1084,7 @@ class TestSharedBrowsersAndTenantSessions:
         finally:
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "c", "action": "close", "session": "w1", "params": {}},
+                {"id": "c", "action": "quit", "session": "w1", "params": {}},
             )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -1124,7 +1124,7 @@ class TestSharedBrowsersAndTenantSessions:
             # 1. Closing w1 removes only w1's tab; Shared Browser stays open.
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "cw1", "action": "close", "session": "w1", "params": {}},
+                {"id": "cw1", "action": "quit", "session": "w1", "params": {}},
             )
             assert w1_tab.closed is True
             assert w2_tab.closed is False
@@ -1145,7 +1145,7 @@ class TestSharedBrowsersAndTenantSessions:
             w1b_tab = pool.tab_with_url("https://w1b.test")
             ct = await _send_async_command(
                 server.socket_path,
-                {"id": "ct1", "action": "close-tab", "session": "w1", "params": {}},
+                {"id": "ct1", "action": "close", "session": "w1", "params": {}},
             )
             assert isinstance(ct, OkResponse)
             assert w1b_tab.closed is True
@@ -1180,7 +1180,7 @@ class TestSharedBrowsersAndTenantSessions:
             # 4. Closing the last Tenant Session closes the Shared Browser & daemon.
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "cw2", "action": "close", "session": "w2", "params": {}},
+                {"id": "cw2", "action": "quit", "session": "w2", "params": {}},
             )
             _ = await asyncio.wait_for(task, timeout=2.0)
             assert launcher.close_counts == {"pool": 1}
@@ -1242,11 +1242,11 @@ class TestSharedBrowsersAndTenantSessions:
         finally:
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "c1", "action": "close", "session": "w_slow", "params": {}},
+                {"id": "c1", "action": "quit", "session": "w_slow", "params": {}},
             )
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "c2", "action": "close", "session": "w_fast", "params": {}},
+                {"id": "c2", "action": "quit", "session": "w_fast", "params": {}},
             )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -1281,7 +1281,7 @@ class TestSharedBrowsersAndTenantSessions:
             close_task = asyncio.create_task(
                 _send_async_command(
                     server.socket_path,
-                    {"id": "c1", "action": "close", "session": "w1", "params": {}},
+                    {"id": "c1", "action": "quit", "session": "w1", "params": {}},
                 )
             )
             _ = await closing_started.wait()
@@ -1323,7 +1323,7 @@ class TestSharedBrowsersAndTenantSessions:
             if not task.done():
                 _ = await _send_async_command(
                     server.socket_path,
-                    {"id": "cw2", "action": "close", "session": "w2", "params": {}},
+                    {"id": "cw2", "action": "quit", "session": "w2", "params": {}},
                 )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -1485,11 +1485,11 @@ class TestDynamicTabLifecycle:
         finally:
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "c1", "action": "close", "session": "w1", "params": {}},
+                {"id": "c1", "action": "quit", "session": "w1", "params": {}},
             )
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "c2", "action": "close", "session": "w2", "params": {}},
+                {"id": "c2", "action": "quit", "session": "w2", "params": {}},
             )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -1581,11 +1581,11 @@ class TestDynamicTabLifecycle:
         finally:
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "c1", "action": "close", "session": "w1", "params": {}},
+                {"id": "c1", "action": "quit", "session": "w1", "params": {}},
             )
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "c2", "action": "close", "session": "w2", "params": {}},
+                {"id": "c2", "action": "quit", "session": "w2", "params": {}},
             )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -1840,7 +1840,7 @@ class TestLaunchFlagConflicts:
         finally:
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "cs", "action": "close", "session": "solo", "params": {}},
+                {"id": "cs", "action": "quit", "session": "solo", "params": {}},
             )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -2000,7 +2000,7 @@ class TestLaunchFlagConflicts:
             for s in ("w1", "w2", "w3", "cw1", "cw2"):
                 _ = await _send_async_command(
                     server.socket_path,
-                    {"id": f"c_{s}", "action": "close", "session": s, "params": {}},
+                    {"id": f"c_{s}", "action": "quit", "session": s, "params": {}},
                 )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -2056,7 +2056,7 @@ class TestLaunchFlagConflicts:
         finally:
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "cw1", "action": "close", "session": "w1", "params": {}},
+                {"id": "cw1", "action": "quit", "session": "w1", "params": {}},
             )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
@@ -2092,7 +2092,7 @@ class TestLaunchFlagConflicts:
 
             _ = await _send_async_command(
                 server.socket_path,
-                {"id": "cw1", "action": "close", "session": "w1", "params": {}},
+                {"id": "cw1", "action": "quit", "session": "w1", "params": {}},
             )
 
             # Re-creating 'pool' after last Tenant closed accepts different flags.
@@ -2118,6 +2118,6 @@ class TestLaunchFlagConflicts:
             for s in ("keeper", "w2"):
                 _ = await _send_async_command(
                     server.socket_path,
-                    {"id": f"c_{s}", "action": "close", "session": s, "params": {}},
+                    {"id": f"c_{s}", "action": "quit", "session": s, "params": {}},
                 )
             _ = await asyncio.wait_for(task, timeout=2.0)
