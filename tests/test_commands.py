@@ -1577,8 +1577,8 @@ class TestFixtureIntegration:
         assert snap_path is not None
         assert os.path.exists(snap_path)
 
-        close_resp = await execute(
+        quit_resp = await execute(
             self.manager, {"id": "r2", "action": "quit", "params": {}}
         )
-        assert close_resp.success is True
+        assert quit_resp.success is True
         assert not os.path.exists(snap_path)

@@ -632,7 +632,7 @@ class TestPopupAttributionAndExternalClose:
             pop1 = pair.p1.emit_popup("https://pop1.test", title="Pop1")
 
             with caplog.at_level(logging.INFO, logger="camou_cli.sessions"):
-                # Programmatic close-tab on non-last and last Tab.
+                # Programmatic tab close on non-last and last Tab.
                 assert await pair.s1.close_current_tab() is True
                 assert await pair.s1.close_current_tab() is False
                 # Programmatic close_tabs on s2.

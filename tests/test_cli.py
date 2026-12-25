@@ -613,7 +613,7 @@ class TestCli:
         assert url_cmd.session == "w1"
         assert url_cmd.share == "team"
 
-        res_close = runner.invoke(
+        res_quit = runner.invoke(
             app,
             [
                 "--runtime-dir",
@@ -625,11 +625,11 @@ class TestCli:
                 "quit",
             ],
         )
-        assert res_close.exit_code == 0
-        close_cmd = cap["command"]
-        assert isinstance(close_cmd, QuitCommand)
-        assert close_cmd.session == "w1"
-        assert close_cmd.share == "team"
+        assert res_quit.exit_code == 0
+        quit_cmd = cap["command"]
+        assert isinstance(quit_cmd, QuitCommand)
+        assert quit_cmd.session == "w1"
+        assert quit_cmd.share == "team"
 
     def test_share_persistent_resolves_to_shared_browser_name(
         self, cap: dict[str, object]

@@ -802,7 +802,7 @@ class TestE2E:
             wait_thread.join(timeout=10)
             assert len(wait_results) == 1 and ok(wait_results[0]).success
 
-            # 8. close-tab on w1's last Tab removes w1 cleanly; w2 stays alive.
+            # 8. close on w1's last Tab removes w1 cleanly; w2 stays alive.
             assert ok(
                 send_command(
                     paths.socket_path,

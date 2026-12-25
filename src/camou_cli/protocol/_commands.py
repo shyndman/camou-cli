@@ -94,6 +94,8 @@ class TitleCommand(SessionCommandBase):
 
 
 class QuitCommand(SessionCommandBase):
+    """Close the targeted Session (and its Browser if no Sessions remain)."""
+
     action: Literal["quit"] = "quit"
     params: _NoParams = _NoParams()
 
@@ -266,6 +268,8 @@ class SwitchCommand(SessionCommandBase):
 
 
 class CloseCommand(SessionCommandBase):
+    """Close the active Tab in the targeted Session."""
+
     action: Literal["close"] = "close"
     params: _NoParams = _NoParams()
 

@@ -58,7 +58,7 @@ class ResponseData(BaseModel):
     """Base64-encoded PNG screenshot returned when no output path is given."""
 
     closed: bool | None = None
-    """True when ``close`` or closing the last Tab ended the Session."""
+    """True when ``quit`` or closing the last Tab ended the Session."""
 
     count: int | None = None
     """Number of cookies exported or imported by ``cookies``."""

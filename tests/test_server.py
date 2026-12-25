@@ -721,11 +721,11 @@ class TestAsyncUnixServer:
                 "params": {"url": "https://example.com"},
             },
         )
-        close_resp = await _send_async_command(
+        quit_resp = await _send_async_command(
             server.socket_path,
             {"id": "c1", "action": "quit", "session": "only", "params": {}},
         )
-        assert isinstance(close_resp, OkResponse)
+        assert isinstance(quit_resp, OkResponse)
 
         # Must exit immediately without waiting for the 300s idle timeout.
         _ = await asyncio.wait_for(task, timeout=2.0)
@@ -1088,7 +1088,7 @@ class TestSharedBrowsersAndTenantSessions:
             )
             _ = await asyncio.wait_for(task, timeout=2.0)
 
-    async def test_teardown_close_close_tab_last_and_idle_timeout_on_shared_browser(
+    async def test_teardown_quit_close_last_and_idle_timeout_on_shared_browser(
         self, tmp_path: Path
     ) -> None:
         launcher = FakeBrowserLauncher()
@@ -1131,7 +1131,7 @@ class TestSharedBrowsersAndTenantSessions:
             assert launcher.close_counts == {}
             assert not task.done()
 
-            # 2. w1 name is reusable; close-tab on w1's last tab removes w1 cleanly.
+            # 2. w1 name is reusable; close on w1's last tab removes w1 cleanly.
             _ = await _send_async_command(
                 server.socket_path,
                 {
@@ -1278,7 +1278,7 @@ class TestSharedBrowsersAndTenantSessions:
                 },
             )
 
-            close_task = asyncio.create_task(
+            quit_task = asyncio.create_task(
                 _send_async_command(
                     server.socket_path,
                     {"id": "c1", "action": "quit", "session": "w1", "params": {}},
@@ -1304,8 +1304,8 @@ class TestSharedBrowsersAndTenantSessions:
             assert not open_w2_task.done()
 
             allow_close_finish.set()
-            r_close, r_open_w2 = await asyncio.gather(close_task, open_w2_task)
-            assert isinstance(r_close, OkResponse)
+            r_quit, r_open_w2 = await asyncio.gather(quit_task, open_w2_task)
+            assert isinstance(r_quit, OkResponse)
             assert isinstance(r_open_w2, OkResponse)
             assert not task.done()
             assert launcher.launch_counts == {"pool": 2}
