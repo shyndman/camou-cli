@@ -1,4 +1,4 @@
-"""Entry point: python -m camoufox_cli"""
+"""Entry point: python -m camou_cli"""
 
 import argparse
 import logging
@@ -23,7 +23,7 @@ class _Args(argparse.Namespace):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="camoufox-cli daemon server")
+    parser = argparse.ArgumentParser(description="camou-cli daemon server")
     _ = parser.add_argument(
         "--runtime-dir",
         default=DEFAULT_RUNTIME_DIR,
@@ -39,7 +39,7 @@ def main() -> None:
 
     logging.basicConfig(
         level=logging.INFO,
-        format="[camoufox-cli] %(asctime)s %(levelname)s %(name)s: %(message)s",
+        format="[camou-cli] %(asctime)s %(levelname)s %(name)s: %(message)s",
         stream=sys.stderr,
     )
 

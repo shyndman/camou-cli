@@ -1,6 +1,6 @@
 """Persistent Browser identity: freeze fingerprint/OS into a persistent dir.
 
-When a Browser launches with ``--persistent <dir>``, a ``camoufox-cli.json``
+When a Browser launches with ``--persistent <dir>``, a ``camou-cli.json``
 file is written on first launch capturing the generated fingerprint, OS,
 locale, and derived timezone/geolocation. Subsequent launches reload it so the
 Browser reports the same device identity to every site.
@@ -26,7 +26,7 @@ from ._proxy import format_proxy_url_with_auth
 
 logger = logging.getLogger(__name__)
 
-IDENTITY_FILENAME = "camoufox-cli.json"
+IDENTITY_FILENAME = "camou-cli.json"
 IDENTITY_VERSION = 1
 
 
@@ -166,7 +166,7 @@ def load_or_create(
 
     On first launch, generates and writes a fresh fingerprint, random
     canvas/font seeds, optional proxy-derived GeoIP, and locale. On subsequent
-    launches, reloads ``<persistent_dir>/camoufox-cli.json`` and applies any
+    launches, reloads ``<persistent_dir>/camou-cli.json`` and applies any
     explicit CLI overrides (``--locale``; ``--proxy`` + geoip).
     """
     path = Path(persistent_dir) / IDENTITY_FILENAME

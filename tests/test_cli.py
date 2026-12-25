@@ -15,9 +15,9 @@ import pytest
 from pydantic import JsonValue, ValidationError
 from typer.testing import CliRunner
 
-from camoufox_cli import operations as ops
-from camoufox_cli.cli import _format_tabs, app, print_response
-from camoufox_cli.operations import (
+from camou_cli import operations as ops
+from camou_cli.cli import _format_tabs, app, print_response
+from camou_cli.operations import (
     ResponseError,
     ensure_daemon,
     get_lock_path,
@@ -28,7 +28,7 @@ from camoufox_cli.operations import (
     send_command,
     spawn_daemon,
 )
-from camoufox_cli.protocol import (
+from camou_cli.protocol import (
     BackCommand,
     CheckCommand,
     ClickCommand,
@@ -63,7 +63,7 @@ from camoufox_cli.protocol import (
     decode_response,
     encode_command,
 )
-from camoufox_cli.types import Flags, Tab
+from camou_cli.types import Flags, Tab
 
 runner = CliRunner()
 
@@ -162,7 +162,7 @@ class TestCli:
         )
         assert result.exit_code == 0
         assert len(sent) == 1
-        assert sent[0][0] == str(tmp_path / "camoufox-cli.sock")
+        assert sent[0][0] == str(tmp_path / "camou-cli.sock")
         assert isinstance(sent[0][1], CloseCommand)
         assert sent[0][1].session == "s1"
 
@@ -456,7 +456,7 @@ class TestCli:
         cmd = cap["command"]
         assert isinstance(cmd, OpenCommand)
         assert cmd.params.persistent == os.path.expanduser(
-            "~/.camoufox-cli/profiles/default"
+            "~/.camou-cli/profiles/default"
         )
 
     def test_user_data_dir_explicit_path(self, cap: dict[str, object]):
@@ -648,9 +648,7 @@ class TestCli:
         assert result.exit_code == 0
         cmd = cap["command"]
         assert isinstance(cmd, OpenCommand)
-        assert cmd.params.persistent == os.path.expanduser(
-            "~/.camoufox-cli/profiles/team"
-        )
+        assert cmd.params.persistent == os.path.expanduser("~/.camou-cli/profiles/team")
 
     def test_share_user_data_dir_overrides_persistent(self, cap: dict[str, object]):
         result = runner.invoke(
@@ -772,23 +770,23 @@ class TestCli:
     def test_version_prints_package_version(self, cap: dict[str, object]):
         result = runner.invoke(app, ["--version"])
         assert result.exit_code == 0
-        assert result.output.strip() == f"v{importlib.metadata.version('camoufox-cli')}"
+        assert result.output.strip() == f"v{importlib.metadata.version('camou-cli')}"
         assert "command" not in cap
         assert "runtime_dir" not in cap
 
 
 class TestRuntimePaths:
     def test_default_runtime_dir_paths(self):
-        assert get_socket_path() == "/tmp/camoufox-cli.sock"
-        assert get_pid_path() == "/tmp/camoufox-cli.pid"
-        assert get_lock_path() == "/tmp/camoufox-cli.lock"
-        assert get_log_path() == "/tmp/camoufox-cli.log"
+        assert get_socket_path() == "/tmp/camou-cli.sock"
+        assert get_pid_path() == "/tmp/camou-cli.pid"
+        assert get_lock_path() == "/tmp/camou-cli.lock"
+        assert get_log_path() == "/tmp/camou-cli.log"
 
     def test_custom_runtime_dir_paths(self):
-        assert get_socket_path("/tmp/rt") == "/tmp/rt/camoufox-cli.sock"
-        assert get_pid_path("/tmp/rt") == "/tmp/rt/camoufox-cli.pid"
-        assert get_lock_path("/tmp/rt") == "/tmp/rt/camoufox-cli.lock"
-        assert get_log_path("/tmp/rt") == "/tmp/rt/camoufox-cli.log"
+        assert get_socket_path("/tmp/rt") == "/tmp/rt/camou-cli.sock"
+        assert get_pid_path("/tmp/rt") == "/tmp/rt/camou-cli.pid"
+        assert get_lock_path("/tmp/rt") == "/tmp/rt/camou-cli.lock"
+        assert get_log_path("/tmp/rt") == "/tmp/rt/camou-cli.log"
 
 
 class TestCliSocketSafety:
@@ -1124,7 +1122,7 @@ class TestSendCommandRetrySafety:
         t.start()
         time.sleep(0.05)
 
-        from camoufox_cli.protocol import OpenParams
+        from camou_cli.protocol import OpenParams
 
         resp = send_command(
             sock_path,

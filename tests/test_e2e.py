@@ -15,7 +15,7 @@ from typing import cast, override
 import pytest
 from playwright.async_api import Page
 
-from camoufox_cli.protocol import (
+from camou_cli.protocol import (
     ErrorResponse,
     OkResponse,
     Response,
@@ -23,8 +23,8 @@ from camoufox_cli.protocol import (
     SessionInfo,
     decode_response,
 )
-from camoufox_cli.server import DaemonServer
-from camoufox_cli.types import Tab, resolve_runtime_paths
+from camou_cli.server import DaemonServer
+from camou_cli.types import Tab, resolve_runtime_paths
 
 FIXTURE_URL = "file://" + os.path.join(os.path.dirname(__file__), "fixture.html")
 

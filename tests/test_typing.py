@@ -5,8 +5,8 @@ from typing import NamedTuple
 
 import pytest
 
-from camoufox_cli.browser import BrowserRuntime
-from camoufox_cli.protocol import (
+from camou_cli.browser import BrowserRuntime
+from camou_cli.protocol import (
     FillCommand,
     OkResponse,
     OpenCommand,
@@ -14,8 +14,8 @@ from camoufox_cli.protocol import (
     RefTextParams,
     TypeCommand,
 )
-from camoufox_cli.sessions._actions import execute_action
-from camoufox_cli.sessions._session import Session
+from camou_cli.sessions._actions import execute_action
+from camou_cli.sessions._session import Session
 
 from .fake_browser import (
     FAST_SETTLE_CONFIG,

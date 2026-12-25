@@ -1,5 +1,5 @@
 {
-  "name": "camoufox-cli",
+  "name": "camou-cli",
   "owner": {
     "name": "Benn Huang"
   },
@@ -9,11 +9,11 @@
   },
   "plugins": [
     {
-      "name": "camoufox-cli",
+      "name": "camou-cli",
       "description": "Anti-detect browser automation skill with fingerprint spoofing for AI agents",
       "source": "./",
       "skills": [
-        "./skills/camoufox-cli"
+        "./skills/camou-cli"
       ]
     }
   ]

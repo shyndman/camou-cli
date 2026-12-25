@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from camoufox_cli.browser import (
+from camou_cli.browser import (
     DEFAULT_BROWSER_LAUNCHER,
     FLAG_CLONE_FROM,
     FLAG_HEADED,
@@ -26,12 +26,12 @@ from camoufox_cli.browser import (
     BrowserRuntime,
     CamoufoxLauncher,
 )
-from camoufox_cli.foundation.runtime_guard import (
+from camou_cli.foundation.runtime_guard import (
     DaemonAlreadyRunningError,
     DaemonRuntimeGuard,
 )
-from camoufox_cli.observation import SettleConfig
-from camoufox_cli.protocol import (
+from camou_cli.observation import SettleConfig
+from camou_cli.protocol import (
     ErrorResponse,
     OkResponse,
     OpenCommand,
@@ -42,10 +42,10 @@ from camoufox_cli.protocol import (
     UrlCommand,
     decode_response,
 )
-from camoufox_cli.server import DaemonServer
-from camoufox_cli.sessions import SessionRegistry
-from camoufox_cli.sessions._registry import IdleTimer
-from camoufox_cli.types import Tab, resolve_runtime_paths
+from camou_cli.server import DaemonServer
+from camou_cli.sessions import SessionRegistry
+from camou_cli.sessions._registry import IdleTimer
+from camou_cli.types import Tab, resolve_runtime_paths
 
 from .fake_browser import (
     FAST_SETTLE_CONFIG,
@@ -278,9 +278,9 @@ class TestFlockSingleDaemon:
     def test_concurrent_spawns_converge_to_single_winner_with_stale_files(
         self, tmp_path: Path
     ) -> None:
-        sock_path = tmp_path / "camoufox-cli.sock"
-        pid_path = tmp_path / "camoufox-cli.pid"
-        lock_path = tmp_path / "camoufox-cli.lock"
+        sock_path = tmp_path / "camou-cli.sock"
+        pid_path = tmp_path / "camou-cli.pid"
+        lock_path = tmp_path / "camou-cli.lock"
 
         # Pre-populate stale pid and leftover closed Unix socket file.
         _ = pid_path.write_text("999999")
@@ -295,7 +295,7 @@ class TestFlockSingleDaemon:
                     [
                         sys.executable,
                         "-m",
-                        "camoufox_cli",
+                        "camou_cli",
                         "--runtime-dir",
                         str(tmp_path),
                         "--timeout",
@@ -1663,7 +1663,7 @@ class TestDynamicTabLifecycle:
         await _wait_for_socket(server.socket_path)
 
         try:
-            with caplog.at_level(logging.INFO, logger="camoufox_cli"):
+            with caplog.at_level(logging.INFO, logger="camou_cli"):
                 _ = await _send_async_command(
                     server.socket_path,
                     {
@@ -1820,7 +1820,7 @@ class TestLaunchFlagConflicts:
                 ({"locale": "fr-FR"}, FLAG_LOCALE),
                 ({"clone_from": str(solo_seed)}, FLAG_CLONE_FROM),
             ]
-            with caplog.at_level(logging.WARNING, logger="camoufox_cli.browser"):
+            with caplog.at_level(logging.WARNING, logger="camou_cli.browser"):
                 for i, (override, expected_flag) in enumerate(conflict_cases):
                     resp = await _send_async_command(
                         server.socket_path,
@@ -1905,7 +1905,7 @@ class TestLaunchFlagConflicts:
             assert len(pool.tabs) == 3
 
             # Conflicting join leaves no Tab and no leaked Session in registry.
-            with caplog.at_level(logging.WARNING, logger="camoufox_cli.browser"):
+            with caplog.at_level(logging.WARNING, logger="camou_cli.browser"):
                 bad_join = await _send_async_command(
                     server.socket_path,
                     {

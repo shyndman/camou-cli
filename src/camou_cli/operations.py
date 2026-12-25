@@ -27,7 +27,7 @@ from .types import DEFAULT_RUNTIME_DIR, resolve_runtime_paths
 
 logger = logging.getLogger(__name__)
 
-PROFILES_DIR = os.path.expanduser("~/.camoufox-cli/profiles")
+PROFILES_DIR = os.path.expanduser("~/.camou-cli/profiles")
 DAEMON_CONNECT_TIMEOUT_S: float = 2.0
 DAEMON_START_TIMEOUT_S: float = 5.0
 DAEMON_POLL_INTERVAL_S: float = 0.05
@@ -113,7 +113,7 @@ def spawn_daemon(runtime_dir: str = DEFAULT_RUNTIME_DIR) -> None:
     cmd = [
         sys.executable,
         "-m",
-        "camoufox_cli",
+        "camou_cli",
         "--runtime-dir",
         paths.runtime_dir,
     ]
@@ -189,12 +189,12 @@ def list_persistent_sessions() -> list[str]:
 
 
 def install_browser(with_deps: bool) -> None:
-    print("[camoufox-cli] Downloading browser...", file=sys.stderr)
+    print("[camou-cli] Downloading browser...", file=sys.stderr)
     from camoufox.pkgman import CamoufoxFetcher
 
     fetcher = CamoufoxFetcher()
     fetcher.install()
-    print("[camoufox-cli] Browser installed.", file=sys.stderr)
+    print("[camou-cli] Browser installed.", file=sys.stderr)
     if with_deps:
         _install_system_deps()
 
@@ -290,12 +290,12 @@ def _install_system_deps() -> None:
 
     if platform.system() != "Linux":
         print(
-            "[camoufox-cli] System dependencies are only needed on Linux, skipping.",
+            "[camou-cli] System dependencies are only needed on Linux, skipping.",
             file=sys.stderr,
         )
         return
 
-    print("[camoufox-cli] Installing system dependencies...", file=sys.stderr)
+    print("[camou-cli] Installing system dependencies...", file=sys.stderr)
 
     if shutil.which("apt-get"):
         deps = [*_APT_DEPS, _resolve_apt_libasound()]
@@ -307,10 +307,10 @@ def _install_system_deps() -> None:
         _ = subprocess.run(["sudo", "yum", "install", "-y", *_YUM_DEPS], check=True)
     else:
         print(
-            "[camoufox-cli] Could not detect a supported package manager "
+            "[camou-cli] Could not detect a supported package manager "
             + "(apt-get, dnf, yum).",
             file=sys.stderr,
         )
         sys.exit(1)
 
-    print("[camoufox-cli] System dependencies installed.", file=sys.stderr)
+    print("[camou-cli] System dependencies installed.", file=sys.stderr)

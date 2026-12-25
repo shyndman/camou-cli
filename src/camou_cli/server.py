@@ -1,4 +1,4 @@
-"""Single async Unix socket server for the camoufox-cli daemon.
+"""Single async Unix socket server for the camou-cli daemon.
 
 Handles socket transport, newline-delimited JSON protocol parsing, signal
 registration, and teardown orchestration via ``contextlib.AsyncExitStack``.

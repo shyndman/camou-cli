@@ -5,17 +5,17 @@ from urllib.parse import quote, urlparse
 
 import pytest
 
-from camoufox_cli.browser import (
+from camou_cli.browser import (
     BrowserLaunchConfig,
     BrowserRuntime,
     Geo,
 )
-from camoufox_cli.browser._identity import (
+from camou_cli.browser._identity import (
     IDENTITY_FILENAME,
     load_or_create,
     to_launch_kwargs,
 )
-from camoufox_cli.browser._proxy import format_proxy_url_with_auth
+from camou_cli.browser._proxy import format_proxy_url_with_auth
 
 from .fake_browser import FakeBrowserLauncher, FakeIdentityProvider
 

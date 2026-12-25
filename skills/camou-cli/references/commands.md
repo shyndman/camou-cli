@@ -136,9 +136,9 @@ camou --timeout <seconds> ...  # Per-Session idle timeout in seconds (default: 1
 camou --headed ...             # Show Browser window (not headless)
 camou --json ...               # JSON output for parsing
 camou --runtime-dir <path> ... # Directory for daemon socket, pid, lock, and log files (default: /tmp)
-camou --persistent ...         # Persistent identity under ~/.camoufox-cli/profiles/<session|share>
+camou --persistent ...         # Persistent identity under ~/.camou-cli/profiles/<session|share>
 camou --user-data-dir <path>   # Explicit profile directory (overrides --persistent)
-camou --clone-from <source>    # Ephemeral copy of ~/.camoufox-cli/profiles/<source>, deleted on Browser close
+camou --clone-from <source>    # Ephemeral copy of ~/.camou-cli/profiles/<source>, deleted on Browser close
 camou --proxy <url> ...        # Proxy server (e.g. http://host:port or http://user:pass@host:port)
 camou --no-geoip ...           # Disable automatic GeoIP spoofing (auto-enabled with --proxy)
 camou --locale <tag> ...       # Force Browser locale (e.g. "en-US" or "en-US,zh-CN")
@@ -154,4 +154,4 @@ Browser launch flags (`--headed`, `--persistent`, `--user-data-dir`, `--proxy`, 
 
 ### `--persistent` and `--user-data-dir`
 
-Stores fingerprint, OS, canvas/font seeds, locale, and proxy-derived timezone/geolocation in `<profile-dir>/camoufox-cli.json` and reloads it on every launch with the same directory. `--persistent` resolves to `~/.camoufox-cli/profiles/<share>` when `--share <name>` is passed, or `~/.camoufox-cli/profiles/<session>` otherwise (on a later `open` for an active Tenant Session, omit launch flags or repeat `--share <name>` with `--persistent`). `--user-data-dir <path>` overrides it. Fingerprint, OS, and seeds are frozen — delete the directory to reset. `--locale` overwrites the stored locale when passed; `--proxy` + GeoIP re-derives timezone/geolocation each launch and writes back. `--proxy` and `--no-geoip` themselves are never stored. `--clone-from` is mutually exclusive with `--persistent` and `--user-data-dir`.
+Stores fingerprint, OS, canvas/font seeds, locale, and proxy-derived timezone/geolocation in `<profile-dir>/camou-cli.json` and reloads it on every launch with the same directory. `--persistent` resolves to `~/.camou-cli/profiles/<share>` when `--share <name>` is passed, or `~/.camou-cli/profiles/<session>` otherwise (on a later `open` for an active Tenant Session, omit launch flags or repeat `--share <name>` with `--persistent`). `--user-data-dir <path>` overrides it. Fingerprint, OS, and seeds are frozen — delete the directory to reset. `--locale` overwrites the stored locale when passed; `--proxy` + GeoIP re-derives timezone/geolocation each launch and writes back. `--proxy` and `--no-geoip` themselves are never stored. `--clone-from` is mutually exclusive with `--persistent` and `--user-data-dir`.

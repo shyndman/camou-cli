@@ -33,7 +33,7 @@ logger = logging.getLogger(__name__)
 # never resolves to a real path, and both files are meaningless outside the
 # process that wrote them — a clone must start unlocked, so neither is copied.
 PROFILE_LOCK_FILES: frozenset[str] = frozenset({"lock", ".parentlock"})
-CLONE_DIR_PREFIX: str = "camoufox-cli-clone-"
+CLONE_DIR_PREFIX: str = "camou-cli-clone-"
 
 
 def _ensure_browser_installed() -> None:
@@ -44,7 +44,7 @@ def _ensure_browser_installed() -> None:
         _ = get_path("camoufox")
     except Exception:
         raise RuntimeError(
-            "Browser not found. Run `camoufox-cli install` to download it."
+            "Browser not found. Run `camou-cli install` to download it."
         ) from None
 
 

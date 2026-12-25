@@ -1,4 +1,4 @@
-# camoufox-cli
+# camou-cli
 
 Anti-detect browser automation CLI and daemon for AI agents, powered by Camoufox.
 

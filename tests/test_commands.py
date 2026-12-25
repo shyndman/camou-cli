@@ -11,7 +11,7 @@ from typing import cast
 import pytest
 from playwright.async_api import BrowserContext, Page
 
-from camoufox_cli.browser import (
+from camou_cli.browser import (
     FLAG_HEADED,
     FLAG_LOCALE,
     BrowserLaunchConfig,
@@ -19,8 +19,8 @@ from camoufox_cli.browser import (
     BrowserLaunchResult,
     BrowserRuntime,
 )
-from camoufox_cli.observation import SettleConfig
-from camoufox_cli.protocol import (
+from camou_cli.observation import SettleConfig
+from camou_cli.protocol import (
     CloseCommand,
     ErrorResponse,
     OkResponse,
@@ -28,9 +28,9 @@ from camoufox_cli.protocol import (
     SessionsCommand,
     decode_command_line,
 )
-from camoufox_cli.sessions import SessionRegistry
-from camoufox_cli.sessions._actions import execute_action
-from camoufox_cli.sessions._session import Session
+from camou_cli.sessions import SessionRegistry
+from camou_cli.sessions._actions import execute_action
+from camou_cli.sessions._session import Session
 
 from .fake_browser import FAST_SETTLE_CONFIG, FakeBrowserLauncher, FakeIdentityProvider
 
@@ -227,7 +227,7 @@ class TestOpenFailure:
         tab = launcher.last_browser("solo").tabs[0]
         assert tab.goto_urls == ["https://initial.test"]
 
-        with caplog.at_level(logging.WARNING, logger="camoufox_cli.browser"):
+        with caplog.at_level(logging.WARNING, logger="camou_cli.browser"):
             resp = await execute(
                 session,
                 {

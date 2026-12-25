@@ -30,7 +30,7 @@ logger = logging.getLogger(__name__)
 _DOC_ID_SYMBOL_KEY: str = "camoufox.docId"
 _DIFF_CONTEXT_LINES: int = 2
 _UNIFIED_DIFF_HEADER_LINES: int = 2
-_SNAPSHOT_DIR_PREFIX: str = "camoufox-cli-snapshots-"
+_SNAPSHOT_DIR_PREFIX: str = "camou-cli-snapshots-"
 
 _STAMP_DOC_ID_JS = """([key, freshId]) => {
     const sym = Symbol.for(key);
@@ -209,7 +209,7 @@ class TabObserver:
         clock: MonotonicClock = time.monotonic,
     ) -> None:
         self._prefix: str = (
-            f"camoufox-cli-{session}-snapshots-" if session else _SNAPSHOT_DIR_PREFIX
+            f"camou-cli-{session}-snapshots-" if session else _SNAPSHOT_DIR_PREFIX
         )
         self._settle_config: SettleConfig = settle_config
         self._clock: MonotonicClock = clock

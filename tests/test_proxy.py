@@ -1,6 +1,6 @@
 import pytest
 
-from camoufox_cli.browser._proxy import parse_proxy_settings
+from camou_cli.browser._proxy import parse_proxy_settings
 
 
 class TestParseProxySettings:

@@ -12,13 +12,13 @@ from playwright.async_api import BrowserContext, Page
 from playwright.async_api import Error as PlaywrightError
 from pydantic import JsonValue
 
-from camoufox_cli.browser import (
+from camou_cli.browser import (
     BrowserLaunchConfig,
     BrowserLaunchRequest,
     BrowserLaunchResult,
     Geo,
 )
-from camoufox_cli.observation import SettleConfig
+from camou_cli.observation import SettleConfig
 
 FAST_SETTLE_CONFIG: SettleConfig = SettleConfig(
     detection_ms=0,

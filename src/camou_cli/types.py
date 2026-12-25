@@ -21,7 +21,7 @@ from .browser import FLAG_CLONE_FROM, FLAG_PERSISTENT
 DEFAULT_SESSION: str = "default"
 DEFAULT_IDLE_TIMEOUT: int = 1800
 DEFAULT_RUNTIME_DIR: str = "/tmp"
-DAEMON_BASENAME: str = "camoufox-cli"
+DAEMON_BASENAME: str = "camou-cli"
 
 
 @dataclass(frozen=True)

@@ -5,7 +5,7 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from camoufox_cli.protocol import (
+from camou_cli.protocol import (
     CloseCommand,
     CookiesParams,
     ErrorResponse,

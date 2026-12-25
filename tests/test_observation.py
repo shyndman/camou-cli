@@ -10,7 +10,7 @@ import pytest
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Frame, Page, Request
 
-from camoufox_cli.observation import (
+from camou_cli.observation import (
     SettleConfig,
     TabObserver,
 )

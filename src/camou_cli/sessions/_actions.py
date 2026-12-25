@@ -246,7 +246,7 @@ def _resolve_ref(session: Session, ref_str: str) -> Locator:
     if entry is None:
         raise ValueError(
             f"Ref @{ref_str.lstrip('@')} not found. "
-            + "Run 'camoufox-cli snapshot' to refresh refs."
+            + "Run 'camou-cli snapshot' to refresh refs."
         )
     return session.get_page().locator(f"aria-ref={entry.ref}")
 

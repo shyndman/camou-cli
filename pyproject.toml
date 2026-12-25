@@ -1,5 +1,5 @@
 [project]
-name = "camoufox-cli"
+name = "camou-cli"
 version = "0.6.0"
 description = "Anti-detect browser CLI & Skills for AI agents, powered by Camoufox"
 requires-python = ">=3.10"
@@ -28,19 +28,19 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/shyndman/camoufox-cli"
-Repository = "https://github.com/shyndman/camoufox-cli"
-Issues = "https://github.com/shyndman/camoufox-cli/issues"
+Homepage = "https://github.com/shyndman/camou-cli"
+Repository = "https://github.com/shyndman/camou-cli"
+Issues = "https://github.com/shyndman/camou-cli/issues"
 
 [project.scripts]
-camou = "camoufox_cli.cli:main"
+camou = "camou_cli.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/camoufox_cli"]
+packages = ["src/camou_cli"]
 
 [tool.pytest.ini_options]
 markers = [

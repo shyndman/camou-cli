@@ -11,8 +11,8 @@ import pytest
 from playwright.async_api import Page
 from pydantic import ValidationError
 
-import camoufox_cli.browser._runtime as browser_runtime_mod
-from camoufox_cli.browser import (
+import camou_cli.browser._runtime as browser_runtime_mod
+from camou_cli.browser import (
     FLAG_CLONE_FROM,
     FLAG_HEADED,
     FLAG_LOCALE,
@@ -25,9 +25,9 @@ from camoufox_cli.browser import (
     BrowserRuntime,
     LaunchConfigConflictError,
 )
-from camoufox_cli.browser._proxy import ProxySettings
-from camoufox_cli.browser._runtime import PROFILE_LOCK_FILES
-from camoufox_cli.sessions._session import _MAX_HISTORY, Session
+from camou_cli.browser._proxy import ProxySettings
+from camou_cli.browser._runtime import PROFILE_LOCK_FILES
+from camou_cli.sessions._session import _MAX_HISTORY, Session
 
 from .fake_browser import FakeBrowserLauncher, FakeIdentityProvider, FakeTab
 
@@ -438,7 +438,7 @@ class TestSessionHistoryAndTabSignature:
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         session = Session(name="hist")
-        with caplog.at_level(logging.WARNING, logger="camoufox_cli.sessions"):
+        with caplog.at_level(logging.WARNING, logger="camou_cli.sessions"):
             for i in range(_MAX_HISTORY + 3):
                 session.push_history(f"https://example.com/{i}")
 
@@ -519,7 +519,7 @@ class TestPopupAttributionAndExternalClose:
             assert await pair.s1.tabs_if_changed() is not None
             assert await pair.s2.tabs_if_changed() is not None
 
-            with caplog.at_level(logging.INFO, logger="camoufox_cli.sessions"):
+            with caplog.at_level(logging.INFO, logger="camou_cli.sessions"):
                 pop1 = pair.p1.emit_popup("https://pop1.test", title="Pop1")
                 _ = pop1.emit_popup("https://pop2.test", title="Pop2")
 
@@ -551,7 +551,7 @@ class TestPopupAttributionAndExternalClose:
             pair.s1.push_history("https://w1.test")
             pair.s1.push_history("https://w1.test/next")
 
-            with caplog.at_level(logging.INFO, logger="camoufox_cli.sessions"):
+            with caplog.at_level(logging.INFO, logger="camou_cli.sessions"):
                 pop1.close_externally()
 
             assert [p.url for p in pair.s1.live_tabs()] == ["https://w1.test"]
@@ -576,7 +576,7 @@ class TestPopupAttributionAndExternalClose:
             _ = await pair.s1.capture_snapshot()
             assert pair.s1.resolve_ref("@e1") is not None
             pair.s1.push_history("https://pop2.test/sub")
-            with caplog.at_level(logging.INFO, logger="camoufox_cli.sessions"):
+            with caplog.at_level(logging.INFO, logger="camou_cli.sessions"):
                 pop2.close_externally()
 
             assert pair.s1.get_page() is cast(Page, cast(object, pop1))
@@ -604,7 +604,7 @@ class TestPopupAttributionAndExternalClose:
             pair.s1.push_history("https://w1.test")
             _ = await pair.s1.tabs_if_changed()
 
-            with caplog.at_level(logging.INFO, logger="camoufox_cli.sessions"):
+            with caplog.at_level(logging.INFO, logger="camou_cli.sessions"):
                 pair.p1.close_externally()
 
             assert closed == [pair.s1]
@@ -626,7 +626,7 @@ class TestPopupAttributionAndExternalClose:
         try:
             pop1 = pair.p1.emit_popup("https://pop1.test", title="Pop1")
 
-            with caplog.at_level(logging.INFO, logger="camoufox_cli.sessions"):
+            with caplog.at_level(logging.INFO, logger="camou_cli.sessions"):
                 # Programmatic close-tab on non-last and last Tab.
                 assert await pair.s1.close_current_tab() is True
                 assert await pair.s1.close_current_tab() is False
@@ -840,7 +840,7 @@ class TestLaunchFlagValidation:
 
         # Conflicting flags fail loudly, open NO new Tab, log context, redact secrets.
         with (
-            caplog.at_level(logging.WARNING, logger="camoufox_cli.browser"),
+            caplog.at_level(logging.WARNING, logger="camou_cli.browser"),
             pytest.raises(LaunchConfigConflictError) as exc_info,
         ):
             _ = await runtime.open_initial_or_new_tab(

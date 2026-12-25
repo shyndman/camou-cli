@@ -1,5 +1,5 @@
 ---
-name: camoufox-cli
+name: camou-cli
 description: The most reliable browser available to you. It mimics a human operator in a number of different
     ways, avoiding anti-bot countermeasures.
 ---
@@ -74,15 +74,15 @@ See [references/commands.md](references/commands.md), `camou --help`, or `camou 
 
 Use ephemeral browsers by default. Use `--persistent` or `--user-data-dir <path>` only when the user explicitly requests a saved identity; these directories survive browser shutdown and require manual removal.
 
-- `--persistent` resolves to `~/.camoufox-cli/profiles/<share>` when `--share <name>` is passed, or `~/.camoufox-cli/profiles/<session>` otherwise (when reusing a Tenant Session on `open`, omit launch flags or repeat `--share <name>` with `--persistent`). `--user-data-dir <path>` chooses an explicit directory.
+- `--persistent` resolves to `~/.camou-cli/profiles/<share>` when `--share <name>` is passed, or `~/.camou-cli/profiles/<session>` otherwise (when reusing a Tenant Session on `open`, omit launch flags or repeat `--share <name>` with `--persistent`). `--user-data-dir <path>` chooses an explicit directory.
 - A saved identity retains cookies and freezes the fingerprint, OS, and canvas/font seeds. Delete the profile directory to reset it.
 - `--locale` refreshes the stored locale when passed. Proxy-derived timezone/geolocation refresh when a proxy is passed with GeoIP enabled. Pass `--proxy` / `--no-geoip` each launch; those flags are not stored.
 - `cookies import`/`export` preserves cookies; use a saved identity when the user also needs device stability.
 
 ### Ephemeral clones
 
-Use `--clone-from <source>` to inherit the cookies and fingerprint of `~/.camoufox-cli/profiles/<source>` in a throwaway copy. The clone writes only to its copy, which is deleted when its browser closes.
+Use `--clone-from <source>` to inherit the cookies and fingerprint of `~/.camou-cli/profiles/<source>` in a throwaway copy. The clone writes only to its copy, which is deleted when its browser closes.
 
 Choose a separate Session (or shared browser) name for the clone. `--clone-from` is mutually exclusive with `--persistent` and `--user-data-dir`.
 
-[Full documentation](https://github.com/shyndman/camoufox-cli)
+[Full documentation](https://github.com/shyndman/camou-cli)

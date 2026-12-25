@@ -67,7 +67,7 @@ from .types import (
     Tab,
 )
 
-PACKAGE_NAME = "camoufox-cli"
+PACKAGE_NAME = "camou-cli"
 CLI_CONNECT_MAX_ATTEMPTS: int = 5
 CLI_CONNECT_RETRY_DELAY_S: float = 0.2
 
@@ -142,7 +142,7 @@ def global_options(
         bool,
         typer.Option(
             "--persistent",
-            help="Reuse a fixed identity and profile under ~/.camoufox-cli/profiles.",
+            help="Reuse a fixed identity and profile under ~/.camou-cli/profiles.",
         ),
     ] = False,
     user_data_dir: Annotated[

@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues and specs live in GitHub Issues for `shyndman/camoufox-cli`.
+Issues and specs live in GitHub Issues for `shyndman/camou-cli`.
 Use the `gh` CLI inside this clone; it resolves the repository from origin.
 
 “Publish to the issue tracker” means create a GitHub issue. “Fetch the relevant ticket” means read the GitHub issue.

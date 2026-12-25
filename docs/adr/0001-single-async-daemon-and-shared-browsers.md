@@ -2,7 +2,7 @@
 
 Status: accepted
 
-We are consolidating `camoufox-cli` onto strictly one async daemon (`asyncio` + `AsyncCamoufox` + `playwright.async_api` + async `HumanTyper`) managing both exclusive Browsers (owned by Standalone Sessions) and Shared Browsers (created explicitly via `--share <name>` to host peer Tenant Sessions). We are also removing `close --all` completely and dropping speculative `"has been closed"` auto-relaunch recovery in `open`.
+We are consolidating `camou-cli` onto strictly one async daemon (`asyncio` + `AsyncCamoufox` + `playwright.async_api` + async `HumanTyper`) managing both exclusive Browsers (owned by Standalone Sessions) and Shared Browsers (created explicitly via `--share <name>` to host peer Tenant Sessions). We are also removing `close --all` completely and dropping speculative `"has been closed"` auto-relaunch recovery in `open`.
 
 ## Considered Options
 
