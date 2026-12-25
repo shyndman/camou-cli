@@ -6,7 +6,7 @@ import base64
 import io
 import json
 import logging
-from typing import cast
+from typing import NamedTuple, cast
 
 from humantyping import HumanTyper
 from playwright._impl._api_structures import SetCookieParam
@@ -232,21 +232,28 @@ async def _dispatch(session: Session, cmd: SessionActionCommand) -> Response:
 # ---------------------------------------------------------------------------
 
 
-def _resolve_ref_entry(session: Session, ref_str: str) -> RefEntry:
-    """Resolve a ref string to its ``RefEntry``, or raise."""
+class _ResolvedRef(NamedTuple):
+    entry: RefEntry
+    locator: Locator
+
+
+def _resolve_ref_with_entry(session: Session, ref_str: str) -> _ResolvedRef:
+    """Resolve a ref string to its ``RefEntry`` and ``aria-ref=`` locator, or raise."""
     entry = session.resolve_ref(ref_str)
     if entry is None:
         raise ValueError(
             f"Ref @{ref_str.lstrip('@')} not found. "
             + "Run 'camou-cli snapshot' to refresh refs."
         )
-    return entry
+    return _ResolvedRef(
+        entry=entry,
+        locator=session.get_page().locator(f"aria-ref={entry.ref}"),
+    )
 
 
 def _resolve_ref(session: Session, ref_str: str) -> Locator:
     """Resolve a ref string to an ``aria-ref=`` locator, or raise."""
-    entry = _resolve_ref_entry(session, ref_str)
-    return session.get_page().locator(f"aria-ref={entry.ref}")
+    return _resolve_ref_with_entry(session, ref_str).locator
 
 
 # ---------------------------------------------------------------------------
@@ -335,6 +342,11 @@ async def _cmd_click(session: Session, cmd_id: str, params: RefParams) -> Respon
 
 
 async def _cmd_type(session: Session, cmd_id: str, params: TypeParams) -> Response:
+    """Type into a ref, optionally clearing first and/or pressing Enter after.
+
+    Humanized typing clears with ``fill("")`` before ``HumanTyper``; non-humanized
+    typing uses ``fill(text)`` when clearing and ``press_sequentially`` when appending.
+    """
     locator = _resolve_ref(session, params.ref)
     if not params.humanize:
         if params.clear:
@@ -352,8 +364,8 @@ async def _cmd_type(session: Session, cmd_id: str, params: TypeParams) -> Respon
 
 
 async def _cmd_select(session: Session, cmd_id: str, params: SelectParams) -> Response:
-    entry = _resolve_ref_entry(session, params.ref)
-    locator = session.get_page().locator(f"aria-ref={entry.ref}")
+    """Dispatch ``select`` by ARIA role: checkbox/switch, radio, or dropdown."""
+    entry, locator = _resolve_ref_with_entry(session, params.ref)
 
     if entry.role in {"checkbox", "switch"}:
         if params.value is None:

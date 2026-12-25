@@ -134,11 +134,17 @@ class TypeParams(_Params):
     """Parameters for the ``type`` command."""
 
     ref: str = Field(min_length=1)
+    """Snapshot ``@ref`` of the target input element."""
     text: str
+    """Text to type into the element."""
     clear: bool = False
+    """Clear existing field contents before typing."""
     submit: bool = False
+    """Press Enter on the element after typing."""
     humanize: bool = True
+    """Simulate human keystroke timing instead of instant/raw input."""
     wpm: float = 60.0
+    """Target typing speed in words per minute when ``humanize`` is true."""
 
 
 class TypeCommand(SessionCommandBase):
@@ -152,7 +158,9 @@ class SelectParams(_Params):
     """Parameters for the ``select`` command."""
 
     ref: str = Field(min_length=1)
+    """Snapshot ``@ref`` of the dropdown, checkbox, switch, or radio element."""
     value: str | None = None
+    """Dropdown label, ``'true'``/``'false'`` for checkboxes, or ``None``."""
 
 
 class SelectCommand(SessionCommandBase):
