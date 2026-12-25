@@ -125,39 +125,39 @@ class ClickCommand(SessionCommandBase):
     params: RefParams
 
 
-class CheckCommand(SessionCommandBase):
-    action: Literal["check"] = "check"
-    params: RefParams
-
-
 class HoverCommand(SessionCommandBase):
     action: Literal["hover"] = "hover"
     params: RefParams
 
 
-class RefTextParams(_Params):
+class TypeParams(_Params):
+    """Parameters for the ``type`` command."""
+
     ref: str = Field(min_length=1)
     text: str
+    clear: bool = False
+    submit: bool = False
     humanize: bool = True
     wpm: float = 60.0
 
 
-class FillCommand(SessionCommandBase):
-    action: Literal["fill"] = "fill"
-    params: RefTextParams
-
-
 class TypeCommand(SessionCommandBase):
+    """Type text into an element, optionally clearing first or submitting."""
+
     action: Literal["type"] = "type"
-    params: RefTextParams
+    params: TypeParams
 
 
 class SelectParams(_Params):
+    """Parameters for the ``select`` command."""
+
     ref: str = Field(min_length=1)
-    value: str
+    value: str | None = None
 
 
 class SelectCommand(SessionCommandBase):
+    """Select a dropdown option, toggle/set a checkbox or switch, or check a radio."""
+
     action: Literal["select"] = "select"
     params: SelectParams
 
@@ -312,10 +312,8 @@ SessionActionCommand = Annotated[
     | TitleCommand
     | SnapshotCommand
     | ClickCommand
-    | FillCommand
     | TypeCommand
     | SelectCommand
-    | CheckCommand
     | HoverCommand
     | PressCommand
     | TextCommand

@@ -28,10 +28,12 @@ camou snapshot -i -s "form"   # Interactive + scoped
 
 ```bash
 camou click @e1               # Click element
-camou fill @e1 "text"         # Clear and type
-camou type @e1 "text"         # Type without clearing (append)
+camou type @e1 "text"         # Type into field (appends by default)
+camou type @e1 "text" --clear # Clear field first, then type
+camou type @e1 "text" --submit # Type and press Enter
 camou select @e1 "value"      # Select dropdown option
-camou check @e1               # Toggle checkbox
+camou select @e1              # Toggle checkbox/switch, or select radio
+camou select @e1 true         # Set checkbox/switch explicitly (true/false)
 camou hover @e1               # Hover over element
 camou press Enter             # Press key
 camou press "Control+a"       # Key combination

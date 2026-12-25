@@ -31,13 +31,11 @@ from camou_cli.operations import (
 )
 from camou_cli.protocol import (
     BackCommand,
-    CheckCommand,
     ClickCommand,
     CloseCommand,
     Command,
     CookiesCommand,
     EvalCommand,
-    FillCommand,
     ForwardCommand,
     HoverCommand,
     OkResponse,
@@ -214,14 +212,6 @@ class TestCli:
         assert isinstance(cmd, ClickCommand)
         assert cmd.params.ref == "@e1"
 
-    def test_fill(self, cap: dict[str, object]):
-        result = runner.invoke(app, ["fill", "@e1", "hello"])
-        assert result.exit_code == 0
-        cmd = cap["command"]
-        assert isinstance(cmd, FillCommand)
-        assert cmd.params.ref == "@e1"
-        assert cmd.params.text == "hello"
-
     def test_type(self, cap: dict[str, object]):
         result = runner.invoke(app, ["type", "@e1", "hello"])
         assert result.exit_code == 0
@@ -229,6 +219,16 @@ class TestCli:
         assert isinstance(cmd, TypeCommand)
         assert cmd.params.ref == "@e1"
         assert cmd.params.text == "hello"
+        assert cmd.params.clear is False
+        assert cmd.params.submit is False
+
+    def test_type_clear_and_submit(self, cap: dict[str, object]):
+        result = runner.invoke(app, ["type", "@e1", "hello", "--clear", "--submit"])
+        assert result.exit_code == 0
+        cmd = cap["command"]
+        assert isinstance(cmd, TypeCommand)
+        assert cmd.params.clear is True
+        assert cmd.params.submit is True
 
     def test_select(self, cap: dict[str, object]):
         result = runner.invoke(app, ["select", "@e1", "Option A"])
@@ -238,12 +238,13 @@ class TestCli:
         assert cmd.params.ref == "@e1"
         assert cmd.params.value == "Option A"
 
-    def test_check(self, cap: dict[str, object]):
-        result = runner.invoke(app, ["check", "@e1"])
+    def test_select_without_value(self, cap: dict[str, object]):
+        result = runner.invoke(app, ["select", "@e1"])
         assert result.exit_code == 0
         cmd = cap["command"]
-        assert isinstance(cmd, CheckCommand)
+        assert isinstance(cmd, SelectCommand)
         assert cmd.params.ref == "@e1"
+        assert cmd.params.value is None
 
     def test_hover(self, cap: dict[str, object]):
         result = runner.invoke(app, ["hover", "@e1"])
@@ -407,9 +408,21 @@ class TestCli:
         assert runner.invoke(app, ["open"]).exit_code != 0
         assert "command" not in cap
 
-    def test_fill_missing_text(self, cap: dict[str, object]):
-        assert runner.invoke(app, ["fill", "@e1"]).exit_code != 0
+    def test_type_missing_text(self, cap: dict[str, object]):
+        assert runner.invoke(app, ["type", "@e1"]).exit_code != 0
         assert "command" not in cap
+
+    def test_help_groups_commands_into_panels(self):
+        result = runner.invoke(app, ["--help"])
+        assert result.exit_code == 0
+        for panel in (
+            "Navigation",
+            "Inspection",
+            "Interaction",
+            "Tabs",
+            "Sessions & Browser",
+        ):
+            assert panel in result.output
 
     def test_scroll_non_integer(self, cap: dict[str, object]):
         assert runner.invoke(app, ["scroll", "down", "fast"]).exit_code != 0

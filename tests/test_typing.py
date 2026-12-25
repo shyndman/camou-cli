@@ -7,12 +7,11 @@ import pytest
 
 from camou_cli.browser import BrowserRuntime
 from camou_cli.protocol import (
-    FillCommand,
     OkResponse,
     OpenCommand,
     OpenParams,
-    RefTextParams,
     TypeCommand,
+    TypeParams,
 )
 from camou_cli.sessions._actions import execute_action
 from camou_cli.sessions._session import Session
@@ -51,7 +50,7 @@ async def fake_session() -> AsyncIterator[_TypingFixture]:
 async def test_type_humanized_presses_with_dwell(fake_session: _TypingFixture) -> None:
     resp = await execute_action(
         fake_session.session,
-        TypeCommand(id="r1", params=RefTextParams(ref="@e1", text="hi there")),
+        TypeCommand(id="r1", params=TypeParams(ref="@e1", text="hi there")),
     )
     assert isinstance(resp, OkResponse)
     assert fake_session.tab.sequential_text == []
@@ -69,7 +68,7 @@ async def test_type_no_humanize_uses_press_sequentially(
         fake_session.session,
         TypeCommand(
             id="r1",
-            params=RefTextParams(ref="@e1", text="hi", humanize=False),
+            params=TypeParams(ref="@e1", text="hi", humanize=False),
         ),
     )
     assert isinstance(resp, OkResponse)
@@ -77,24 +76,43 @@ async def test_type_no_humanize_uses_press_sequentially(
     assert fake_session.tab.key_presses == []
 
 
-async def test_fill_humanized_clears_then_types(fake_session: _TypingFixture) -> None:
+async def test_type_clear_humanized_clears_then_types(
+    fake_session: _TypingFixture,
+) -> None:
     resp = await execute_action(
         fake_session.session,
-        FillCommand(id="r1", params=RefTextParams(ref="@e1", text="abc")),
+        TypeCommand(id="r1", params=TypeParams(ref="@e1", text="abc", clear=True)),
     )
     assert isinstance(resp, OkResponse)
     assert fake_session.tab.filled_text == [RecordedTextInput("aria-ref=e1", "")]
     assert fake_session.tab.key_presses
 
 
-async def test_fill_no_humanize_sets_value(fake_session: _TypingFixture) -> None:
+async def test_type_clear_no_humanize_sets_value(fake_session: _TypingFixture) -> None:
     resp = await execute_action(
         fake_session.session,
-        FillCommand(
+        TypeCommand(
             id="r1",
-            params=RefTextParams(ref="@e1", text="abc", humanize=False),
+            params=TypeParams(ref="@e1", text="abc", clear=True, humanize=False),
         ),
     )
     assert isinstance(resp, OkResponse)
     assert fake_session.tab.filled_text == [RecordedTextInput("aria-ref=e1", "abc")]
     assert fake_session.tab.key_presses == []
+
+
+async def test_type_submit_presses_enter(fake_session: _TypingFixture) -> None:
+    resp = await execute_action(
+        fake_session.session,
+        TypeCommand(
+            id="r1",
+            params=TypeParams(ref="@e1", text="query", humanize=False, submit=True),
+        ),
+    )
+    assert isinstance(resp, OkResponse)
+    assert fake_session.tab.sequential_text == [
+        RecordedTextInput("aria-ref=e1", "query")
+    ]
+    assert len(fake_session.tab.key_presses) == 1
+    assert fake_session.tab.key_presses[0].selector == "aria-ref=e1"
+    assert fake_session.tab.key_presses[0].key == "Enter"

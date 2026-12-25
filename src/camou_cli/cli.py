@@ -17,7 +17,6 @@ from . import operations as ops
 from .browser import DEFAULT_ENGINE, Engine
 from .protocol import (
     BackCommand,
-    CheckCommand,
     ClickCommand,
     CloseCommand,
     CookiesCommand,
@@ -25,7 +24,6 @@ from .protocol import (
     ErrorResponse,
     EvalCommand,
     EvalParams,
-    FillCommand,
     ForwardCommand,
     HoverCommand,
     OkResponse,
@@ -37,7 +35,6 @@ from .protocol import (
     PressParams,
     QuitCommand,
     RefParams,
-    RefTextParams,
     ReloadCommand,
     Response,
     ResponseData,
@@ -58,6 +55,7 @@ from .protocol import (
     TextParams,
     TitleCommand,
     TypeCommand,
+    TypeParams,
     UrlCommand,
     WaitCommand,
     WaitParams,
@@ -76,6 +74,12 @@ CLI_CONNECT_RETRY_DELAY_S: float = 0.2
 logger = logging.getLogger(__name__)
 
 app = typer.Typer(no_args_is_help=True)
+
+_PANEL_NAVIGATION = "Navigation"
+_PANEL_INSPECTION = "Inspection"
+_PANEL_INTERACTION = "Interaction"
+_PANEL_TABS = "Tabs"
+_PANEL_SESSIONS = "Sessions & Browser"
 
 
 def _version_callback(value: bool) -> None:
@@ -278,7 +282,7 @@ def _run(ctx: typer.Context, command: SessionCommand) -> None:
 # ---------------------------------------------------------------------------
 
 
-@app.command(name="open")
+@app.command(name="open", rich_help_panel=_PANEL_NAVIGATION)
 def open_(
     ctx: typer.Context,
     url: Annotated[str, typer.Argument(help="URL to navigate to.")],
@@ -304,31 +308,31 @@ def open_(
     )
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_NAVIGATION)
 def back(ctx: typer.Context) -> None:
     """Go back in history."""
     _run(ctx, BackCommand(id="r1"))
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_NAVIGATION)
 def forward(ctx: typer.Context) -> None:
     """Go forward in history."""
     _run(ctx, ForwardCommand(id="r1"))
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_NAVIGATION)
 def reload(ctx: typer.Context) -> None:
     """Reload the current page."""
     _run(ctx, ReloadCommand(id="r1"))
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_INSPECTION)
 def url(ctx: typer.Context) -> None:
     """Print the current page URL."""
     _run(ctx, UrlCommand(id="r1"))
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_INSPECTION)
 def title(ctx: typer.Context) -> None:
     """Print the current page title."""
     _run(ctx, TitleCommand(id="r1"))
@@ -339,7 +343,7 @@ def title(ctx: typer.Context) -> None:
 # ---------------------------------------------------------------------------
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_INSPECTION)
 def snapshot(
     ctx: typer.Context,
     interactive: Annotated[
@@ -368,7 +372,7 @@ def snapshot(
 # ---------------------------------------------------------------------------
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_INTERACTION)
 def click(
     ctx: typer.Context,
     ref: Annotated[str, typer.Argument(help="Element @ref from snapshot.")],
@@ -377,16 +381,7 @@ def click(
     _run(ctx, ClickCommand(id="r1", params=RefParams(ref=ref)))
 
 
-@app.command()
-def check(
-    ctx: typer.Context,
-    ref: Annotated[str, typer.Argument(help="Element @ref from snapshot.")],
-) -> None:
-    """Toggle a checkbox or radio at a snapshot @ref."""
-    _run(ctx, CheckCommand(id="r1", params=RefParams(ref=ref)))
-
-
-@app.command()
+@app.command(rich_help_panel=_PANEL_INTERACTION)
 def hover(
     ctx: typer.Context,
     ref: Annotated[str, typer.Argument(help="Element @ref from snapshot.")],
@@ -395,49 +390,26 @@ def hover(
     _run(ctx, HoverCommand(id="r1", params=RefParams(ref=ref)))
 
 
-@app.command()
-def fill(
-    ctx: typer.Context,
-    ref: Annotated[str, typer.Argument(help="Element @ref from snapshot.")],
-    text: Annotated[str, typer.Argument(help="Text to enter.")],
-    humanize: Annotated[
-        bool,
-        typer.Option(
-            " /--no-humanize",
-            help=(
-                "Human-typing is on by default. --no-humanize sets the value "
-                "instantly: faster, but the instant input is trivially "
-                "detectable as a bot."
-            ),
-        ),
-    ] = True,
-    wpm: Annotated[
-        float, typer.Option("--wpm", help="Human typing speed in words per minute.")
-    ] = 60.0,
-) -> None:
-    """Clear a field and type text into a snapshot @ref."""
-    _run(
-        ctx,
-        FillCommand(
-            id="r1",
-            params=RefTextParams(ref=ref, text=text, humanize=humanize, wpm=wpm),
-        ),
-    )
-
-
-@app.command(name="type")
+@app.command(name="type", rich_help_panel=_PANEL_INTERACTION)
 def type_(
     ctx: typer.Context,
     ref: Annotated[str, typer.Argument(help="Element @ref from snapshot.")],
     text: Annotated[str, typer.Argument(help="Text to type.")],
+    clear: Annotated[
+        bool,
+        typer.Option("--clear", help="Clear the field before typing."),
+    ] = False,
+    submit: Annotated[
+        bool,
+        typer.Option("--submit", help="Press Enter after typing."),
+    ] = False,
     humanize: Annotated[
         bool,
         typer.Option(
             " /--no-humanize",
             help=(
-                "Human-typing is on by default. --no-humanize sets the value "
-                "instantly: faster, but the instant input is trivially "
-                "detectable as a bot."
+                "Human-typing is on by default. --no-humanize skips keystroke "
+                "timing: faster, but trivially detectable as a bot."
             ),
         ),
     ] = True,
@@ -445,27 +417,42 @@ def type_(
         float, typer.Option("--wpm", help="Human typing speed in words per minute.")
     ] = 60.0,
 ) -> None:
-    """Type text into a snapshot @ref without clearing it first."""
+    """Type text into a snapshot @ref (appends by default; use --clear to replace)."""
     _run(
         ctx,
         TypeCommand(
             id="r1",
-            params=RefTextParams(ref=ref, text=text, humanize=humanize, wpm=wpm),
+            params=TypeParams(
+                ref=ref,
+                text=text,
+                clear=clear,
+                submit=submit,
+                humanize=humanize,
+                wpm=wpm,
+            ),
         ),
     )
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_INTERACTION)
 def select(
     ctx: typer.Context,
     ref: Annotated[str, typer.Argument(help="Element @ref from snapshot.")],
-    value: Annotated[str, typer.Argument(help="Option label to select.")],
+    value: Annotated[
+        str | None,
+        typer.Argument(
+            help=(
+                "Option label for dropdowns, or true/false for checkboxes; "
+                "omit to toggle a checkbox or select a radio."
+            )
+        ),
+    ] = None,
 ) -> None:
-    """Select a dropdown option by its visible label."""
+    """Select a dropdown option, toggle/set a checkbox or switch, or check a radio."""
     _run(ctx, SelectCommand(id="r1", params=SelectParams(ref=ref, value=value)))
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_INTERACTION)
 def press(
     ctx: typer.Context,
     key: Annotated[str, typer.Argument(help="Key or combo, e.g. Enter or Control+a.")],
@@ -479,7 +466,7 @@ def press(
 # ---------------------------------------------------------------------------
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_INSPECTION)
 def text(
     ctx: typer.Context,
     target: Annotated[str, typer.Argument(help="Snapshot @ref or CSS selector.")],
@@ -488,7 +475,7 @@ def text(
     _run(ctx, TextCommand(id="r1", params=TextParams(target=target)))
 
 
-@app.command(name="eval")
+@app.command(name="eval", rich_help_panel=_PANEL_INSPECTION)
 def eval_(
     ctx: typer.Context,
     expression: Annotated[
@@ -499,7 +486,7 @@ def eval_(
     _run(ctx, EvalCommand(id="r1", params=EvalParams(expression=expression)))
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_INSPECTION)
 def screenshot(
     ctx: typer.Context,
     path: Annotated[
@@ -517,7 +504,7 @@ def screenshot(
     )
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_INSPECTION)
 def pdf(
     ctx: typer.Context,
     path: Annotated[str, typer.Argument(help="Output PDF file path.")],
@@ -531,7 +518,7 @@ def pdf(
 # ---------------------------------------------------------------------------
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_INTERACTION)
 def scroll(
     ctx: typer.Context,
     direction: Annotated[
@@ -548,7 +535,7 @@ def scroll(
     )
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_INTERACTION)
 def wait(
     ctx: typer.Context,
     target: Annotated[
@@ -589,13 +576,13 @@ def wait(
 # ---------------------------------------------------------------------------
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_TABS)
 def tabs(ctx: typer.Context) -> None:
     """List open tabs."""
     _run(ctx, TabsCommand(id="r1"))
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_TABS)
 def switch(
     ctx: typer.Context,
     index: Annotated[int, typer.Argument(help="Zero-based tab index from `tabs`.")],
@@ -604,7 +591,7 @@ def switch(
     _run(ctx, SwitchCommand(id="r1", params=SwitchParams(index=index)))
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_TABS)
 def close(ctx: typer.Context) -> None:
     """Close the current tab."""
     _run(ctx, CloseCommand(id="r1"))
@@ -615,7 +602,7 @@ def close(ctx: typer.Context) -> None:
 # ---------------------------------------------------------------------------
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_SESSIONS)
 def install(
     ctx: typer.Context,
     engine: Annotated[
@@ -650,7 +637,7 @@ def install(
     ops.install_browser(with_deps, engines=engines)
 
 
-@app.command()
+@app.command(rich_help_panel=_PANEL_SESSIONS)
 def sessions(
     ctx: typer.Context,
     persistent: Annotated[
@@ -698,7 +685,7 @@ def _print_persistent_profiles(
             print(f"  {s}")
 
 
-@app.command(name="quit")
+@app.command(name="quit", rich_help_panel=_PANEL_SESSIONS)
 def quit_(ctx: typer.Context) -> None:
     """Close the current Session (and its Browser if no Sessions remain)."""
     f = cast(Flags, ctx.obj)
@@ -720,7 +707,7 @@ def quit_(ctx: typer.Context) -> None:
 # ---------------------------------------------------------------------------
 
 cookies_app = typer.Typer(help="Manage browser cookies.")
-app.add_typer(cookies_app, name="cookies")
+app.add_typer(cookies_app, name="cookies", rich_help_panel=_PANEL_SESSIONS)
 
 
 @cookies_app.command(name="list")

@@ -101,6 +101,21 @@ class FakeLocator:
     async def fill(self, text: str) -> None:
         self._tab.filled_text.append(RecordedTextInput(self.selector, text))
 
+    async def is_checked(self) -> bool:
+        return self._tab.checked_states.get(self.selector, False)
+
+    async def check(self, *, force: bool = False) -> None:
+        del force
+        self._tab.checked_states[self.selector] = True
+
+    async def uncheck(self, *, force: bool = False) -> None:
+        del force
+        self._tab.checked_states[self.selector] = False
+
+    async def select_option(self, *, label: str) -> list[str]:
+        self._tab.selected_options.append(RecordedTextInput(self.selector, label))
+        return [label]
+
 
 class FakeTab:
     """In-memory stand-in for a Playwright ``Page`` (Tab).
@@ -127,6 +142,8 @@ class FakeTab:
         self.key_presses: list[RecordedKeyPress] = []
         self.sequential_text: list[RecordedTextInput] = []
         self.filled_text: list[RecordedTextInput] = []
+        self.checked_states: dict[str, bool] = {}
+        self.selected_options: list[RecordedTextInput] = []
         self.main_frame: object = object()
         self._closed_event: asyncio.Event = asyncio.Event()
         self._listeners: dict[str, list[Callable[[Page], object]]] = {}

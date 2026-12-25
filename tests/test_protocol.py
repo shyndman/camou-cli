@@ -8,14 +8,14 @@ from pydantic import ValidationError
 from camou_cli.protocol import (
     CookiesParams,
     ErrorResponse,
-    FillCommand,
     OkResponse,
     OpenCommand,
     OpenParams,
     QuitCommand,
-    RefTextParams,
     ResponseData,
     SessionsCommand,
+    TypeCommand,
+    TypeParams,
     WaitParams,
     decode_command_line,
     decode_response,
@@ -41,11 +41,11 @@ class TestCommandCodec:
 
     def test_decode_unicode(self) -> None:
         wire = encode_command(
-            FillCommand(id="r3", params=RefTextParams(ref="@e1", text="你好"))
+            TypeCommand(id="r3", params=TypeParams(ref="@e1", text="你好"))
         )
         assert "你好" in wire.decode("utf-8")
         decoded = decode_command_line(wire.decode("utf-8"))
-        assert isinstance(decoded, FillCommand)
+        assert isinstance(decoded, TypeCommand)
         assert decoded.params.text == "你好"
 
     def test_decode_sessions_command(self) -> None:
@@ -83,10 +83,8 @@ class TestCommandCodec:
             ("open", {"url": ""}),
             ("click", {}),
             ("click", {"ref": ""}),
-            ("fill", {"ref": "", "text": "x"}),
             ("type", {"ref": "", "text": "x"}),
             ("select", {"ref": "", "value": "x"}),
-            ("check", {"ref": ""}),
             ("hover", {"ref": ""}),
             ("press", {"key": ""}),
             ("text", {"target": ""}),

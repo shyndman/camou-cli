@@ -51,7 +51,7 @@ camou --share research --session agent-2 open https://example.org
 ```bash
 camou --session task-a open https://example.com/form # Returns a snapshot
 # No cookie banner; the snapshot identifies Email as @e1.
-camou --session task-a fill @e1 "user@example.com" # Returns a snapshot
+camou --session task-a type @e1 "user@example.com" # Returns a snapshot
 # Still no banner; the fresh snapshot identifies Submit as @e2.
 camou --session task-a click @e2
 camou --session task-a snapshot -i

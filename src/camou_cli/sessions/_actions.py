@@ -14,17 +14,15 @@ from playwright.async_api import Locator
 from pydantic import JsonValue
 
 from ..browser import LaunchConfigConflictError
-from ..observation import SettledTab
+from ..observation import RefEntry, SettledTab
 from ..protocol import (
     BackCommand,
-    CheckCommand,
     ClickCommand,
     CloseCommand,
     CookiesCommand,
     CookiesParams,
     EvalCommand,
     EvalParams,
-    FillCommand,
     ForwardCommand,
     HoverCommand,
     OkResponse,
@@ -35,7 +33,6 @@ from ..protocol import (
     PressCommand,
     PressParams,
     RefParams,
-    RefTextParams,
     ReloadCommand,
     Response,
     ResponseData,
@@ -56,6 +53,7 @@ from ..protocol import (
     TextParams,
     TitleCommand,
     TypeCommand,
+    TypeParams,
     UrlCommand,
     WaitCommand,
     WaitParams,
@@ -76,10 +74,8 @@ _OBSERVED_ACTIONS = frozenset(
         "switch",
         "close",
         "click",
-        "fill",
         "type",
         "select",
-        "check",
         "hover",
         "press",
         "scroll",
@@ -201,14 +197,10 @@ async def _dispatch(session: Session, cmd: SessionActionCommand) -> Response:
             return await _cmd_snapshot(session, cmd.id, cmd.params)
         case ClickCommand():
             return await _cmd_click(session, cmd.id, cmd.params)
-        case FillCommand():
-            return await _cmd_fill(session, cmd.id, cmd.params)
         case TypeCommand():
             return await _cmd_type(session, cmd.id, cmd.params)
         case SelectCommand():
             return await _cmd_select(session, cmd.id, cmd.params)
-        case CheckCommand():
-            return await _cmd_check(session, cmd.id, cmd.params)
         case HoverCommand():
             return await _cmd_hover(session, cmd.id, cmd.params)
         case PressCommand():
@@ -240,14 +232,20 @@ async def _dispatch(session: Session, cmd: SessionActionCommand) -> Response:
 # ---------------------------------------------------------------------------
 
 
-def _resolve_ref(session: Session, ref_str: str) -> Locator:
-    """Resolve a ref string to an ``aria-ref=`` locator, or raise."""
+def _resolve_ref_entry(session: Session, ref_str: str) -> RefEntry:
+    """Resolve a ref string to its ``RefEntry``, or raise."""
     entry = session.resolve_ref(ref_str)
     if entry is None:
         raise ValueError(
             f"Ref @{ref_str.lstrip('@')} not found. "
             + "Run 'camou-cli snapshot' to refresh refs."
         )
+    return entry
+
+
+def _resolve_ref(session: Session, ref_str: str) -> Locator:
+    """Resolve a ref string to an ``aria-ref=`` locator, or raise."""
+    entry = _resolve_ref_entry(session, ref_str)
     return session.get_page().locator(f"aria-ref={entry.ref}")
 
 
@@ -336,37 +334,56 @@ async def _cmd_click(session: Session, cmd_id: str, params: RefParams) -> Respon
     return ok_response(cmd_id)
 
 
-async def _cmd_fill(session: Session, cmd_id: str, params: RefTextParams) -> Response:
+async def _cmd_type(session: Session, cmd_id: str, params: TypeParams) -> Response:
     locator = _resolve_ref(session, params.ref)
     if not params.humanize:
-        await locator.fill(params.text)
+        if params.clear:
+            await locator.fill(params.text)
+        else:
+            await locator.press_sequentially(params.text)
     else:
-        await locator.fill("")  # clear first — matches fill's clear-then-type contract
+        if params.clear:
+            await locator.fill("")
         if params.text:
             await HumanTyper(wpm=params.wpm).type(locator, params.text)
-    return ok_response(cmd_id)
-
-
-async def _cmd_type(session: Session, cmd_id: str, params: RefTextParams) -> Response:
-    locator = _resolve_ref(session, params.ref)
-    if not params.humanize:
-        await locator.press_sequentially(params.text)
-    elif params.text:
-        await HumanTyper(wpm=params.wpm).type(locator, params.text)
+    if params.submit:
+        await locator.press("Enter")
     return ok_response(cmd_id)
 
 
 async def _cmd_select(session: Session, cmd_id: str, params: SelectParams) -> Response:
-    _ = await _resolve_ref(session, params.ref).select_option(label=params.value)
-    return ok_response(cmd_id)
+    entry = _resolve_ref_entry(session, params.ref)
+    locator = session.get_page().locator(f"aria-ref={entry.ref}")
 
+    if entry.role in {"checkbox", "switch"}:
+        if params.value is None:
+            checked = not await locator.is_checked()
+        elif (lowered := params.value.lower()) in {"true", "false"}:
+            checked = lowered == "true"
+        else:
+            raise ValueError(
+                f"select on {entry.role} expects 'true', 'false', or no value; "
+                + f"got {params.value!r}"
+            )
+        if checked:
+            await locator.check(force=True)
+        else:
+            await locator.uncheck(force=True)
+        return ok_response(cmd_id)
 
-async def _cmd_check(session: Session, cmd_id: str, params: RefParams) -> Response:
-    locator = _resolve_ref(session, params.ref)
-    if await locator.is_checked():
-        await locator.uncheck(force=True)
-    else:
+    if entry.role == "radio":
+        if params.value is not None:
+            raise ValueError(
+                "select on radio does not accept a value; "
+                + "pass the target radio's @ref directly"
+            )
         await locator.check(force=True)
+        return ok_response(cmd_id)
+
+    if params.value is None:
+        raise ValueError(f"select requires an option label for {entry.role}")
+
+    _ = await locator.select_option(label=params.value)
     return ok_response(cmd_id)
 
 

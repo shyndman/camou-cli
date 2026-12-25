@@ -147,10 +147,12 @@ class TestE2E:
         assert snapshot is not None
         assert "[ref=" in snapshot
 
-    def test_fill_textbox(self, daemon: str):
+    def test_type_clear_textbox(self, daemon: str):
         ref = _snapshot_ref(daemon, "textbox")
 
-        assert ok(cmd(daemon, "fill", {"ref": ref, "text": "E2E-Alice"})).success
+        assert ok(
+            cmd(daemon, "type", {"ref": ref, "text": "E2E-Alice", "clear": True})
+        ).success
 
         resp = data(
             cmd(daemon, "eval", {"expression": "document.getElementById('name').value"})
@@ -209,11 +211,11 @@ class TestE2E:
         )
         assert resp.result == "green"
 
-    def test_check_uncheck(self, daemon: str):
+    def test_select_checkbox_toggle(self, daemon: str):
         ref = _snapshot_ref(daemon, "checkbox")
 
         # Check
-        assert ok(cmd(daemon, "check", {"ref": ref})).success
+        assert ok(cmd(daemon, "select", {"ref": ref})).success
         resp = data(
             cmd(
                 daemon,
@@ -224,7 +226,7 @@ class TestE2E:
         assert resp.result is True
 
         # Uncheck
-        assert ok(cmd(daemon, "check", {"ref": ref})).success
+        assert ok(cmd(daemon, "select", {"ref": ref})).success
         resp = data(
             cmd(
                 daemon,

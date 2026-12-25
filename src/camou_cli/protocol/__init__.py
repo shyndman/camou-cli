@@ -10,7 +10,6 @@ from ._codec import (
 )
 from ._commands import (
     BackCommand,
-    CheckCommand,
     ClickCommand,
     CloseCommand,
     Command,
@@ -18,7 +17,6 @@ from ._commands import (
     CookiesParams,
     EvalCommand,
     EvalParams,
-    FillCommand,
     ForwardCommand,
     HoverCommand,
     OpenCommand,
@@ -29,7 +27,6 @@ from ._commands import (
     PressParams,
     QuitCommand,
     RefParams,
-    RefTextParams,
     ReloadCommand,
     ScreenshotCommand,
     ScreenshotParams,
@@ -51,6 +48,7 @@ from ._commands import (
     TextParams,
     TitleCommand,
     TypeCommand,
+    TypeParams,
     UrlCommand,
     WaitCommand,
     WaitParams,
@@ -67,7 +65,6 @@ from ._responses import (
 
 __all__ = [
     "BackCommand",
-    "CheckCommand",
     "ClickCommand",
     "CloseCommand",
     "Command",
@@ -76,7 +73,6 @@ __all__ = [
     "ErrorResponse",
     "EvalCommand",
     "EvalParams",
-    "FillCommand",
     "ForwardCommand",
     "HoverCommand",
     "MAX_COMMAND_LINE_BYTES",
@@ -89,7 +85,6 @@ __all__ = [
     "PressParams",
     "QuitCommand",
     "RefParams",
-    "RefTextParams",
     "ReloadCommand",
     "Response",
     "ResponseData",
@@ -114,6 +109,7 @@ __all__ = [
     "TextParams",
     "TitleCommand",
     "TypeCommand",
+    "TypeParams",
     "UNKNOWN_COMMAND_ID",
     "UrlCommand",
     "WaitCommand",

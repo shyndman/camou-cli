@@ -277,6 +277,133 @@ class TestOpenFailure:
         await runtime.close()
 
 
+class TestSelectAction:
+    async def test_select_dispatches_by_role(self) -> None:
+        launcher = FakeBrowserLauncher()
+        runtime = BrowserRuntime(browser_id="sel", browser_launcher=launcher)
+        session = Session(name="sel", browser=runtime, settle_config=FAST_SETTLE_CONFIG)
+        _ = await execute(
+            session,
+            {"id": "o1", "action": "open", "params": {"url": "https://sel.test"}},
+        )
+        tab = launcher.last_browser("sel").tabs[0]
+        tab._aria_snapshot_override = "\n".join(
+            [
+                '- combobox "Color" [ref=e1]',
+                '- checkbox "Agree" [ref=e2]',
+                '- switch "Dark" [ref=e3]',
+                '- radio "Small" [ref=e4]',
+            ]
+        )
+        _ = await execute(session, {"id": "s0", "action": "snapshot", "params": {}})
+
+        # Dropdown requires option label.
+        ok_drop = await execute(
+            session,
+            {"id": "d1", "action": "select", "params": {"ref": "@e1", "value": "Blue"}},
+        )
+        assert isinstance(ok_drop, OkResponse)
+        assert tab.selected_options[-1].text == "Blue"
+        err_drop = await execute(
+            session, {"id": "d2", "action": "select", "params": {"ref": "@e1"}}
+        )
+        assert isinstance(err_drop, ErrorResponse)
+
+        # Checkbox: toggles when omitted, sets true/false, rejects invalid values.
+        assert isinstance(
+            await execute(
+                session, {"id": "c1", "action": "select", "params": {"ref": "@e2"}}
+            ),
+            OkResponse,
+        )
+        assert tab.checked_states["aria-ref=e2"] is True
+        assert isinstance(
+            await execute(
+                session, {"id": "c2", "action": "select", "params": {"ref": "@e2"}}
+            ),
+            OkResponse,
+        )
+        assert tab.checked_states["aria-ref=e2"] is False
+        assert isinstance(
+            await execute(
+                session,
+                {
+                    "id": "c3",
+                    "action": "select",
+                    "params": {"ref": "@e2", "value": "TRUE"},
+                },
+            ),
+            OkResponse,
+        )
+        assert tab.checked_states["aria-ref=e2"] is True
+        assert isinstance(
+            await execute(
+                session,
+                {
+                    "id": "c4",
+                    "action": "select",
+                    "params": {"ref": "@e2", "value": "false"},
+                },
+            ),
+            OkResponse,
+        )
+        assert tab.checked_states["aria-ref=e2"] is False
+        assert isinstance(
+            await execute(
+                session,
+                {
+                    "id": "c5",
+                    "action": "select",
+                    "params": {"ref": "@e2", "value": "maybe"},
+                },
+            ),
+            ErrorResponse,
+        )
+
+        # Switch supports explicit boolean and toggle.
+        assert isinstance(
+            await execute(
+                session,
+                {
+                    "id": "w1",
+                    "action": "select",
+                    "params": {"ref": "@e3", "value": "true"},
+                },
+            ),
+            OkResponse,
+        )
+        assert tab.checked_states["aria-ref=e3"] is True
+
+        # Radio checks idempotently and rejects values.
+        assert isinstance(
+            await execute(
+                session, {"id": "r1", "action": "select", "params": {"ref": "@e4"}}
+            ),
+            OkResponse,
+        )
+        assert tab.checked_states["aria-ref=e4"] is True
+        assert isinstance(
+            await execute(
+                session, {"id": "r2", "action": "select", "params": {"ref": "@e4"}}
+            ),
+            OkResponse,
+        )
+        assert tab.checked_states["aria-ref=e4"] is True
+        assert isinstance(
+            await execute(
+                session,
+                {
+                    "id": "r3",
+                    "action": "select",
+                    "params": {"ref": "@e4", "value": "Small"},
+                },
+            ),
+            ErrorResponse,
+        )
+
+        await runtime.close()
+
+
 class _CommandClock:
     def __init__(self) -> None:
         self.now_s: float = 50.0
@@ -1117,8 +1244,8 @@ class TestFixtureIntegration:
             self.manager,
             {
                 "id": "r2",
-                "action": "fill",
-                "params": {"ref": ref, "text": "Alice"},
+                "action": "type",
+                "params": {"ref": ref, "text": "Alice", "clear": True},
             },
         )
         assert resp.success is True
@@ -1192,7 +1319,7 @@ class TestFixtureIntegration:
         ref = _find_ref(snap.data.snapshot, "checkbox")
         # Check
         resp = await execute(
-            self.manager, {"id": "r2", "action": "check", "params": {"ref": ref}}
+            self.manager, {"id": "r2", "action": "select", "params": {"ref": ref}}
         )
         assert resp.success is True
         resp = await execute(
@@ -1208,7 +1335,7 @@ class TestFixtureIntegration:
         assert resp.data.result is True
         # Uncheck
         resp = await execute(
-            self.manager, {"id": "r4", "action": "check", "params": {"ref": ref}}
+            self.manager, {"id": "r4", "action": "select", "params": {"ref": ref}}
         )
         assert resp.success is True
         resp = await execute(
