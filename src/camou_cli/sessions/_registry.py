@@ -16,8 +16,10 @@ from typing import NamedTuple
 
 from ..browser import (
     DEFAULT_BROWSER_LAUNCHER,
+    DEFAULT_ENGINE,
     BrowserLauncher,
     BrowserRuntime,
+    Engine,
 )
 from ..observation import DEFAULT_SETTLE_CONFIG, SettleConfig
 from ..protocol import (
@@ -90,11 +92,19 @@ class IdleTimer:
             self._on_expire(expected_gen)
 
 
+class _BrowserKey(NamedTuple):
+    """Registry key: Standalone ``(None, session)``; Shared ``(engine, share)``."""
+
+    engine: Engine | None
+    name: str
+
+
 @dataclass
 class _SessionEntry:
     """Per-Session registration inside a managed Browser."""
 
     session: Session
+    browser_key: _BrowserKey
     timeout_s: float
     on_idle: Callable[[_SessionEntry, int], None]
     command_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -136,7 +146,7 @@ class SessionRegistry:
         self._on_shutdown: Callable[[str], None] = on_shutdown
         self._browser_launcher: BrowserLauncher = browser_launcher
         self._settle_config: SettleConfig = settle_config
-        self._browsers: dict[str, _ManagedBrowser] = {}
+        self._browsers: dict[_BrowserKey, _ManagedBrowser] = {}
         self._phase: DaemonPhase = DaemonPhase.AWAITING_FIRST_BROWSER
         self._background_tasks: set[asyncio.Task[None]] = set()
         self._startup_timer: IdleTimer = IdleTimer(
@@ -232,7 +242,7 @@ class SessionRegistry:
         return None
 
     def _is_registered(self, entry: _SessionEntry) -> bool:
-        managed = self._browsers.get(entry.session.browser_id)
+        managed = self._browsers.get(entry.browser_key)
         return managed is not None and managed.sessions.get(entry.session.name) is entry
 
     def _validate_namespace(self, cmd: SessionCommandBase) -> str | None:
@@ -242,16 +252,18 @@ class SessionRegistry:
                 f"Session and Shared Browser cannot use the same name '{cmd.session}'."
             )
 
-        session_browser = self._browsers.get(cmd.session)
-        if session_browser is not None and session_browser.browser.shared:
+        if any(
+            m.browser.shared and m.browser.browser_id == cmd.session
+            for m in self._browsers.values()
+        ):
             return (
                 f"'{cmd.session}' is an active Shared Browser and cannot be "
                 + "used as a Session name."
             )
 
         if cmd.share is not None:
-            share_browser = self._browsers.get(cmd.share)
-            if share_browser is not None and not share_browser.browser.shared:
+            standalone_key = _BrowserKey(engine=None, name=cmd.share)
+            if standalone_key in self._browsers:
                 return (
                     f"'{cmd.share}' is an active Standalone Session and cannot "
                     + "be shared."
@@ -284,9 +296,11 @@ class SessionRegistry:
         if existing is not None:
             return existing.entry
 
-        browser_id = cmd.share if cmd.share is not None else cmd.session
         shared = cmd.share is not None
-        managed = self._browsers.get(browser_id)
+        browser_id = cmd.share if cmd.share is not None else cmd.session
+        engine = cmd.params.engine if cmd.params.engine is not None else DEFAULT_ENGINE
+        key = _BrowserKey(engine=engine if shared else None, name=browser_id)
+        managed = self._browsers.get(key)
         if managed is None:
             browser = BrowserRuntime(
                 browser_id=browser_id,
@@ -294,9 +308,13 @@ class SessionRegistry:
                 browser_launcher=self._browser_launcher,
             )
             managed = _ManagedBrowser(browser=browser)
-            self._browsers[browser_id] = managed
+            self._browsers[key] = managed
             if shared:
-                logger.info("Created Shared Browser entry browser=%s", browser_id)
+                logger.info(
+                    "Created Shared Browser entry browser=%s engine=%s",
+                    browser_id,
+                    engine,
+                )
 
         session = Session(
             name=cmd.session,
@@ -307,6 +325,7 @@ class SessionRegistry:
         )
         entry = _SessionEntry(
             session=session,
+            browser_key=key,
             timeout_s=cmd.params.timeout,
             on_idle=self._schedule_reap,
         )
@@ -421,7 +440,7 @@ class SessionRegistry:
         """
         entry.idle_timer.cancel()
         session = entry.session
-        managed = self._browsers.get(session.browser_id)
+        managed = self._browsers.get(entry.browser_key)
         if managed is None:
             session.clear_local_state()
             return
@@ -438,10 +457,13 @@ class SessionRegistry:
         browser_id = managed.browser.browser_id
         if not managed.sessions:
             await managed.browser.close()
-            if not managed.sessions and self._browsers.get(browser_id) is managed:
-                _ = self._browsers.pop(browser_id, None)
+            if (
+                not managed.sessions
+                and self._browsers.get(entry.browser_key) is managed
+            ):
+                _ = self._browsers.pop(entry.browser_key, None)
 
-        remaining_browser = self._browsers.get(browser_id)
+        remaining_browser = self._browsers.get(entry.browser_key)
         remaining_sessions = sum(len(b.sessions) for b in self._browsers.values())
         logger.info(
             "Closed session=%s browser=%s shared=%s reason=%s "

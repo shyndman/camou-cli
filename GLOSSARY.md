@@ -1,11 +1,15 @@
 # camou-cli
 
-Anti-detect browser automation CLI and daemon for AI agents, powered by Camoufox.
+Anti-detect browser automation CLI and daemon for AI agents, powered by CamouBrowser (Camoucat and Camouwolf).
 
 ## Language
 
+**Engine**:
+The underlying anti-detect browser implementation — either `camoucat` (Firefox-based) or `camouwolf` (Chromium-based).
+_Avoid_: Driver, backend
+
 **Browser**:
-A running Camoufox process and its browser context, encapsulating a single fingerprint, cookie jar, proxy configuration, and profile.
+A running Engine process and its browser context, encapsulating a single fingerprint, cookie jar, proxy configuration, and profile.
 _Avoid_: Browser-session, instance, context
 
 **Shared Browser**:

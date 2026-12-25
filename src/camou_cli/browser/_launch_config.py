@@ -4,12 +4,24 @@ from __future__ import annotations
 
 import logging
 import os
+from enum import StrEnum
 from typing import ClassVar, NamedTuple, Self, TypedDict
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 logger = logging.getLogger(__name__)
 
+
+class Engine(StrEnum):
+    """Supported CamouBrowser engine implementations."""
+
+    CAMOUCAT = "camoucat"
+    CAMOUWOLF = "camouwolf"
+
+
+DEFAULT_ENGINE: Engine = Engine.CAMOUCAT
+
+FLAG_ENGINE: str = "--engine"
 FLAG_HEADED: str = "--headed"
 FLAG_PERSISTENT: str = "--persistent/--user-data-dir"
 FLAG_PROXY: str = "--proxy"
@@ -43,6 +55,7 @@ class LaunchConfigConflictError(ValueError):
 class _LaunchConfigFields(TypedDict, total=False):
     """Optional wire fields passed to ``BrowserLaunchConfig.model_validate``."""
 
+    engine: Engine
     headless: bool
     persistent: str
     proxy: str
@@ -70,6 +83,7 @@ class BrowserLaunchConfig(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
 
+    engine: Engine = DEFAULT_ENGINE
     headless: bool = True
     persistent: str | None = None
     proxy: str | None = None
@@ -104,6 +118,7 @@ class BrowserLaunchConfig(BaseModel):
     def from_optional(
         cls,
         *,
+        engine: Engine | None = None,
         headless: bool | None = None,
         persistent: str | None = None,
         proxy: str | None = None,
@@ -113,6 +128,8 @@ class BrowserLaunchConfig(BaseModel):
     ) -> BrowserLaunchConfig:
         """Build a ``BrowserLaunchConfig`` preserving only non-None fields as set."""
         fields: _LaunchConfigFields = {}
+        if engine is not None:
+            fields["engine"] = engine
         if headless is not None:
             fields["headless"] = headless
         if persistent is not None:
@@ -136,6 +153,7 @@ class BrowserLaunchConfig(BaseModel):
     def conflicts_with(self, active: BrowserLaunchConfig) -> list[str]:
         """Return CLI flag names for explicit fields that disagree with ``active``."""
         checks: tuple[_LaunchOptionCheck, ...] = (
+            _LaunchOptionCheck("engine", self.engine, active.engine, FLAG_ENGINE),
             _LaunchOptionCheck("headless", self.headless, active.headless, FLAG_HEADED),
             _LaunchOptionCheck(
                 "persistent", self.persistent, active.persistent, FLAG_PERSISTENT

@@ -2,13 +2,16 @@
 
 from ._identity import Geo, IdentityProvider
 from ._launch_config import (
+    DEFAULT_ENGINE,
     FLAG_CLONE_FROM,
+    FLAG_ENGINE,
     FLAG_HEADED,
     FLAG_LOCALE,
     FLAG_NO_GEOIP,
     FLAG_PERSISTENT,
     FLAG_PROXY,
     BrowserLaunchConfig,
+    Engine,
     LaunchConfigConflictError,
 )
 from ._runtime import (
@@ -29,7 +32,10 @@ __all__ = [
     "BrowserRuntime",
     "CamoufoxLauncher",
     "DEFAULT_BROWSER_LAUNCHER",
+    "DEFAULT_ENGINE",
+    "Engine",
     "FLAG_CLONE_FROM",
+    "FLAG_ENGINE",
     "FLAG_HEADED",
     "FLAG_LOCALE",
     "FLAG_NO_GEOIP",

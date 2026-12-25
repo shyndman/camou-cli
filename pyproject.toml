@@ -1,15 +1,15 @@
 [project]
 name = "camou-cli"
 version = "0.6.0"
-description = "Anti-detect browser CLI & Skills for AI agents, powered by Camoufox"
-requires-python = ">=3.10"
+description = "Anti-detect browser CLI & Skills for AI agents, powered by CamouBrowser (Camoucat and Camouwolf)"
+requires-python = ">=3.11"
 license = "MIT"
 authors = [
     { name = "Scott Hyndman", email = "scotty.hyndman@gmail.com" },
     { name = "Benn Huang" },
 ]
 readme = "README.md"
-keywords = ["browser", "automation", "anti-detect", "camoufox", "ai-agent", "headless"]
+keywords = ["browser", "automation", "anti-detect", "camoucat", "camouwolf", "ai-agent", "headless"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",
@@ -18,7 +18,7 @@ classifiers = [
     "Topic :: Software Development :: Testing",
 ]
 dependencies = [
-    "camoufox[geoip]>=0.5.9",
+    "camoucat[geoip]",
     "playwright<1.60",
     "Pillow",
     "pydantic>=2.13.4",
@@ -34,6 +34,8 @@ Issues = "https://github.com/shyndman/camou-cli/issues"
 
 [project.scripts]
 camou = "camou_cli.cli:main"
+camouc = "camou_cli.cli:main_camoucat"
+camouw = "camou_cli.cli:main_camouwolf"
 
 [build-system]
 requires = ["hatchling"]
@@ -44,7 +46,7 @@ packages = ["src/camou_cli"]
 
 [tool.pytest.ini_options]
 markers = [
-    "integration: tests that launch a real browser (slow, requires camoufox)",
+    "integration: tests that launch a real browser (slow, requires camoucat/camouwolf)",
 ]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

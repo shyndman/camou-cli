@@ -15,7 +15,9 @@ import pytest
 from pydantic import JsonValue, ValidationError
 from typer.testing import CliRunner
 
+from camou_cli import cli as cli_mod
 from camou_cli import operations as ops
+from camou_cli.browser import Engine
 from camou_cli.cli import _format_tabs, app, print_response
 from camou_cli.operations import (
     ResponseError,
@@ -68,7 +70,7 @@ from camou_cli.types import Flags, Tab
 runner = CliRunner()
 
 
-def _profiles_ab() -> list[str]:
+def _profiles_ab(_engine: Engine = Engine.CAMOUCAT) -> list[str]:
     return ["a", "b"]
 
 
@@ -83,7 +85,7 @@ def _active_mixed() -> list[SessionInfo]:
     ]
 
 
-def _profiles_empty() -> list[str]:
+def _profiles_empty(_engine: Engine = Engine.CAMOUCAT) -> list[str]:
     return []
 
 
@@ -456,7 +458,7 @@ class TestCli:
         cmd = cap["command"]
         assert isinstance(cmd, OpenCommand)
         assert cmd.params.persistent == os.path.expanduser(
-            "~/.camou-cli/profiles/default"
+            "~/.camou-cli/profiles/camoucat/default"
         )
 
     def test_user_data_dir_explicit_path(self, cap: dict[str, object]):
@@ -504,7 +506,7 @@ class TestCli:
         self, cap: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         monkeypatch.setattr(ops, "PROFILES_DIR", str(tmp_path))
-        (tmp_path / "seed").mkdir()
+        (tmp_path / "camoucat" / "seed").mkdir(parents=True)
         result = runner.invoke(
             app,
             [
@@ -534,7 +536,7 @@ class TestCli:
             "proxy": "http://127.0.0.1:8080",
             "geoip": False,
             "locale": "de-DE",
-            "clone_from": str(tmp_path / "seed"),
+            "clone_from": str(tmp_path / "camoucat" / "seed"),
         }
 
     def test_open_carries_all_launch_options(self, cap: dict[str, object]):
@@ -648,7 +650,9 @@ class TestCli:
         assert result.exit_code == 0
         cmd = cap["command"]
         assert isinstance(cmd, OpenCommand)
-        assert cmd.params.persistent == os.path.expanduser("~/.camou-cli/profiles/team")
+        assert cmd.params.persistent == os.path.expanduser(
+            "~/.camou-cli/profiles/camoucat/team"
+        )
 
     def test_share_user_data_dir_overrides_persistent(self, cap: dict[str, object]):
         result = runner.invoke(
@@ -681,8 +685,13 @@ class TestCli:
         monkeypatch.setattr(ops, "list_sessions", lambda _rd="/tmp": _active_live())
         result = runner.invoke(app, ["sessions", "--persistent"])
         assert result.exit_code == 0
-        assert f"From {ops.PROFILES_DIR}/:" in result.output
-        assert result.output.split() == ["From", f"{ops.PROFILES_DIR}/:", "a", "b"]
+        assert f"From {ops.PROFILES_DIR}/camoucat/:" in result.output
+        assert result.output.split() == [
+            "From",
+            f"{ops.PROFILES_DIR}/camoucat/:",
+            "a",
+            "b",
+        ]
 
     def test_sessions_active_by_default(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(ops, "list_persistent_sessions", _profiles_ab)
@@ -734,7 +743,7 @@ class TestCli:
         self, cap: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
         monkeypatch.setattr(ops, "PROFILES_DIR", str(tmp_path))
-        (tmp_path / "src").mkdir()
+        (tmp_path / "camoucat" / "src").mkdir(parents=True)
         result = runner.invoke(
             app,
             ["--session", "work", "--clone-from", "src", "open", "https://x"],
@@ -743,7 +752,7 @@ class TestCli:
         cmd = cap["command"]
         assert isinstance(cmd, OpenCommand)
         assert cmd.session == "work"
-        assert cmd.params.clone_from == str(tmp_path / "src")
+        assert cmd.params.clone_from == str(tmp_path / "camoucat" / "src")
         assert cmd.params.persistent is None
 
     def test_clone_from_missing_source_errors(
@@ -773,6 +782,53 @@ class TestCli:
         assert result.output.strip() == f"v{importlib.metadata.version('camou-cli')}"
         assert "command" not in cap
         assert "runtime_dir" not in cap
+
+    # --- Engine selection & shorthands ---
+    def test_engine_camouwolf_sets_wire_engine_and_nested_profile(
+        self, cap: dict[str, object]
+    ):
+        result = runner.invoke(
+            app, ["--engine", "camouwolf", "--persistent", "open", "https://x"]
+        )
+        assert result.exit_code == 0
+        cmd = cap["command"]
+        assert isinstance(cmd, OpenCommand)
+        assert cmd.params.engine is Engine.CAMOUWOLF
+        assert cmd.params.persistent == os.path.expanduser(
+            "~/.camou-cli/profiles/camouwolf/default"
+        )
+
+    def test_fixed_engine_shorthand_rejects_conflicting_engine(
+        self, cap: dict[str, object], monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(cli_mod, "_fixed_engine", Engine.CAMOUWOLF)
+        ok_res = runner.invoke(app, ["open", "https://x"])
+        assert ok_res.exit_code == 0
+        cmd = cap["command"]
+        assert isinstance(cmd, OpenCommand)
+        assert cmd.params.engine is Engine.CAMOUWOLF
+
+        bad_res = runner.invoke(app, ["--engine", "camoucat", "open", "https://x"])
+        assert bad_res.exit_code == 1
+
+    def test_install_respects_engine_and_all(self, monkeypatch: pytest.MonkeyPatch):
+        calls: list[tuple[bool, tuple[Engine, ...]]] = []
+
+        def fake_install(
+            with_deps: bool, *, engines: tuple[Engine, ...] = (Engine.CAMOUCAT,)
+        ) -> None:
+            calls.append((with_deps, engines))
+
+        monkeypatch.setattr(ops, "install_browser", fake_install)
+
+        assert runner.invoke(app, ["install"]).exit_code == 0
+        assert runner.invoke(app, ["--engine", "camouwolf", "install"]).exit_code == 0
+        assert runner.invoke(app, ["install", "--all"]).exit_code == 0
+        assert calls == [
+            (False, (Engine.CAMOUCAT,)),
+            (False, (Engine.CAMOUWOLF,)),
+            (False, (Engine.CAMOUCAT, Engine.CAMOUWOLF)),
+        ]
 
 
 class TestRuntimePaths:
@@ -894,9 +950,9 @@ class TestListPersistentSessions:
     def test_lists_only_directories_sorted(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ):
-        (tmp_path / "beta").mkdir()
-        (tmp_path / "alpha").mkdir()
-        _ = (tmp_path / "stray.txt").write_text("x")
+        (tmp_path / "camoucat" / "beta").mkdir(parents=True)
+        (tmp_path / "camoucat" / "alpha").mkdir(parents=True)
+        _ = (tmp_path / "camoucat" / "stray.txt").write_text("x")
         monkeypatch.setattr(ops, "PROFILES_DIR", str(tmp_path))
         assert ops.list_persistent_sessions() == ["alpha", "beta"]
 

@@ -11,7 +11,8 @@ import tempfile
 from dataclasses import dataclass
 from typing import NamedTuple, Protocol
 
-from camoufox.async_api import AsyncCamoufox
+from camoucore.camoucat.async_api import AsyncCamoucat
+from camoucore.camouwolf.async_api import AsyncCamouwolf
 from playwright.async_api import Browser, BrowserContext, Page
 
 from ._identity import (
@@ -21,7 +22,9 @@ from ._identity import (
     to_launch_kwargs,
 )
 from ._launch_config import (
+    DEFAULT_ENGINE,
     BrowserLaunchConfig,
+    Engine,
     LaunchConfigConflictError,
     parse_locale_kwarg,
 )
@@ -29,22 +32,34 @@ from ._proxy import parse_proxy_settings
 
 logger = logging.getLogger(__name__)
 
-# Firefox's profile-in-use markers. `lock` is a symlink to "<ip>:+<pid>" that
-# never resolves to a real path, and both files are meaningless outside the
-# process that wrote them — a clone must start unlocked, so neither is copied.
-PROFILE_LOCK_FILES: frozenset[str] = frozenset({"lock", ".parentlock"})
+# Profile-in-use lock markers for Firefox (`lock`, `.parentlock`) and Chromium
+# (`SingletonLock`, `SingletonCookie`, `SingletonSocket`). They are meaningless
+# outside the process that wrote them — a clone must start unlocked.
+PROFILE_LOCK_FILES: frozenset[str] = frozenset(
+    {"lock", ".parentlock", "SingletonLock", "SingletonCookie", "SingletonSocket"}
+)
 CLONE_DIR_PREFIX: str = "camou-cli-clone-"
 
 
-def _ensure_browser_installed() -> None:
-    """Check that the Camoufox browser binary is installed, raise if not."""
+def _ensure_browser_installed(engine: Engine = DEFAULT_ENGINE) -> None:
+    """Check that the requested Engine browser binary is installed, raise if not."""
     try:
-        from camoufox.pkgman import get_path
+        if engine is Engine.CAMOUWOLF:
+            from camoucore.camouwolf.pkgman import camouwolf_path
 
-        _ = get_path("camoufox")
+            _ = camouwolf_path(download_if_missing=False)
+        else:
+            from camoucore.camoucat.pkgman import camoucat_path
+
+            _ = camoucat_path(download_if_missing=False)
     except Exception:
+        hint = (
+            "camou install --engine camouwolf"
+            if engine is Engine.CAMOUWOLF
+            else "camou install"
+        )
         raise RuntimeError(
-            "Browser not found. Run `camou-cli install` to download it."
+            f"Browser not found for engine '{engine}'. Run `{hint}` to download it."
         ) from None
 
 
@@ -119,18 +134,21 @@ class _CamoufoxLaunchedBrowser:
 
 
 class CamoufoxLauncher:
-    """Production ``BrowserLauncher`` checking the binary and starting Camoufox."""
+    """Production ``BrowserLauncher`` checking the binary and starting the Engine."""
 
     async def launch(self, request: BrowserLaunchRequest) -> BrowserLaunchResult:
-        _ensure_browser_installed()
+        engine = request.config.engine
+        _ensure_browser_installed(engine)
 
-        # AsyncCamoufox only exposes an async context manager, but the Browser
-        # must stay open past launch() until close(). AsyncExitStack holds the
-        # entered context so close() (or rollback on error) can tear it down cleanly.
+        # AsyncCamoucat/AsyncCamouwolf only expose an async context manager, but
+        # the Browser must stay open past launch() until close(). AsyncExitStack
+        # holds the entered context so close() (or rollback on error) can tear
+        # it down cleanly.
+        launcher_cls = AsyncCamouwolf if engine is Engine.CAMOUWOLF else AsyncCamoucat
         stack = contextlib.AsyncExitStack()
         try:
             result = await stack.enter_async_context(
-                AsyncCamoufox(**request.launch_kwargs)
+                launcher_cls(**request.launch_kwargs)
             )
             initial = await _resolve_initial_context_page(result)
         except BaseException:
@@ -335,6 +353,7 @@ class BrowserRuntime:
                 config.locale,
                 config.proxy,
                 config.geoip,
+                engine=config.engine,
                 provider=self._identity_provider,
             )
             kwargs.update(to_launch_kwargs(identity))

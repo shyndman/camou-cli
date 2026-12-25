@@ -13,9 +13,11 @@ from playwright.async_api import Error as PlaywrightError
 from pydantic import JsonValue
 
 from camou_cli.browser import (
+    DEFAULT_ENGINE,
     BrowserLaunchConfig,
     BrowserLaunchRequest,
     BrowserLaunchResult,
+    Engine,
     Geo,
 )
 from camou_cli.observation import SettleConfig
@@ -49,10 +51,14 @@ class FakeIdentityProvider:
             dict(geo_by_proxy) if geo_by_proxy is not None else {}
         )
         self.generated_for_os: list[str] = []
+        self.generated_for_engine: list[Engine] = []
         self.geolocated_proxies: list[str] = []
 
-    def generate_fingerprint(self, *, os_name: str) -> dict[str, JsonValue]:
+    def generate_fingerprint(
+        self, *, os_name: str, engine: Engine = DEFAULT_ENGINE
+    ) -> dict[str, JsonValue]:
         self.generated_for_os.append(os_name)
+        self.generated_for_engine.append(engine)
         return dict(self._fingerprint)
 
     def geolocate_proxy(self, proxy_url: str) -> Geo | None:

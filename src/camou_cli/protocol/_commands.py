@@ -7,7 +7,7 @@ from typing import Annotated, ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
-from ..browser import BrowserLaunchConfig
+from ..browser import BrowserLaunchConfig, Engine
 from ..types import DEFAULT_IDLE_TIMEOUT, DEFAULT_SESSION
 
 
@@ -41,6 +41,7 @@ class SessionCommandBase(_Command):
 
 class OpenParams(_Params):
     url: str = Field(min_length=1)
+    engine: Engine | None = None
     headless: bool | None = None
     timeout: float = Field(default=DEFAULT_IDLE_TIMEOUT, ge=0)
     persistent: str | None = None
@@ -52,6 +53,7 @@ class OpenParams(_Params):
     def launch_config(self) -> BrowserLaunchConfig:
         """Convert wire launch fields into a ``BrowserLaunchConfig``."""
         return BrowserLaunchConfig.from_optional(
+            engine=self.engine,
             headless=self.headless,
             persistent=self.persistent,
             proxy=self.proxy,

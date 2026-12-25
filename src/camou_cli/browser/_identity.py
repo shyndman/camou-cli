@@ -21,7 +21,7 @@ from typing import ClassVar, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from ._launch_config import parse_locale_kwarg
+from ._launch_config import DEFAULT_ENGINE, Engine, parse_locale_kwarg
 from ._proxy import format_proxy_url_with_auth
 
 logger = logging.getLogger(__name__)
@@ -94,11 +94,12 @@ class Identity(BaseModel):
     """Frozen device identity for a ``--persistent`` directory."""
 
     version: int = IDENTITY_VERSION
+    engine: Engine = DEFAULT_ENGINE
     created_at: str
     os: str
     locale: str | None = None
-    # fpgen fingerprint dict from camoufox.fingerprints.generate_fingerprint().
-    # Opaque to us — persisted as JSON and passed straight back to Camoufox.
+    # fpgen fingerprint dict from camoucore.<engine>.fingerprints.
+    # Opaque to us — persisted as JSON and passed straight back to the Engine.
     fingerprint: dict[str, JsonValue]
     config: Config = Field(default_factory=Config)
 
@@ -106,24 +107,31 @@ class Identity(BaseModel):
 class IdentityProvider(Protocol):
     """Injectable seam for fingerprint generation and proxy GeoIP lookup."""
 
-    def generate_fingerprint(self, *, os_name: str) -> dict[str, JsonValue]: ...
+    def generate_fingerprint(
+        self, *, os_name: str, engine: Engine = DEFAULT_ENGINE
+    ) -> dict[str, JsonValue]: ...
 
     def geolocate_proxy(self, proxy_url: str) -> Geo | None: ...
 
 
 class CamoufoxIdentityProvider:
-    """Production ``IdentityProvider`` backed by Camoufox fpgen and GeoIP."""
+    """Production ``IdentityProvider`` backed by CamouBrowser fpgen and GeoIP."""
 
-    def generate_fingerprint(self, *, os_name: str) -> dict[str, JsonValue]:
-        from camoufox.fingerprints import generate_fingerprint
+    def generate_fingerprint(
+        self, *, os_name: str, engine: Engine = DEFAULT_ENGINE
+    ) -> dict[str, JsonValue]:
+        if engine is Engine.CAMOUWOLF:
+            from camoucore.camouwolf.fingerprints import generate_fingerprint
+        else:
+            from camoucore.camoucat.fingerprints import generate_fingerprint
 
         return generate_fingerprint(os=os_name)
 
     def geolocate_proxy(self, proxy_url: str) -> Geo | None:
         """Return the proxy's public-IP geolocation, or None if lookup fails."""
         try:
-            from camoufox.geolocation import get_geolocation
-            from camoufox.ip import public_ip
+            from camoucore.geolocation import get_geolocation
+            from camoucore.ip import public_ip
         except Exception:
             logger.warning(
                 "GeoIP dependencies unavailable; skipping proxy geolocation",
@@ -160,6 +168,7 @@ def load_or_create(
     proxy: str | None,
     geoip: bool,
     *,
+    engine: Engine = DEFAULT_ENGINE,
     provider: IdentityProvider = DEFAULT_IDENTITY_PROVIDER,
 ) -> Identity:
     """Return the identity for this persistent directory.
@@ -174,6 +183,11 @@ def load_or_create(
     if path.exists():
         logger.info("Loading existing persistent identity from %s", path)
         identity = Identity.model_validate_json(path.read_text())
+        if identity.engine != engine:
+            raise ValueError(
+                f"Persistent profile at '{persistent_dir}' belongs to engine "
+                + f"'{identity.engine}', not '{engine}'."
+            )
 
         if _apply_cli_overrides(identity, locale, proxy, geoip, provider=provider):
             logger.info("Persisting CLI overrides to identity at %s", path)
@@ -182,8 +196,13 @@ def load_or_create(
         return identity
 
     os_ = _host_os()
-    logger.info("Generating new persistent identity for os=%s at %s", os_, path)
-    fp = provider.generate_fingerprint(os_name=os_)
+    logger.info(
+        "Generating new persistent identity for engine=%s os=%s at %s",
+        engine,
+        os_,
+        path,
+    )
+    fp = provider.generate_fingerprint(os_name=os_, engine=engine)
 
     config = Config(
         canvas_aa_offset=random.randint(-50, 50),
@@ -195,6 +214,7 @@ def load_or_create(
         _ = _merge_geo(config, provider.geolocate_proxy(proxy))
 
     identity = Identity(
+        engine=engine,
         created_at=datetime.datetime.now(datetime.UTC).isoformat(),
         os=os_,
         locale=locale,

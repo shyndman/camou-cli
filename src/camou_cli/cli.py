@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.metadata
 import json
 import logging
+import os
 import sys
 import time
 from typing import Annotated, NoReturn, cast
@@ -13,6 +14,7 @@ import typer
 from pydantic import ValidationError
 
 from . import operations as ops
+from .browser import DEFAULT_ENGINE, Engine
 from .protocol import (
     BackCommand,
     CheckCommand,
@@ -70,6 +72,7 @@ from .types import (
 PACKAGE_NAME = "camou-cli"
 CLI_CONNECT_MAX_ATTEMPTS: int = 5
 CLI_CONNECT_RETRY_DELAY_S: float = 0.2
+_fixed_engine: Engine | None = None
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +102,13 @@ def _format_flag_error(exc: ValidationError | ValueError) -> str:
 @app.callback()
 def global_options(
     ctx: typer.Context,
+    engine: Annotated[
+        Engine | None,
+        typer.Option(
+            "--engine",
+            help="Browser engine: camoucat (Firefox) or camouwolf (Chromium).",
+        ),
+    ] = None,
     session: Annotated[
         str | None,
         typer.Option(
@@ -186,13 +196,20 @@ def global_options(
         ),
     ] = False,
 ) -> None:
-    """Anti-detect browser CLI & Skills for AI agents, powered by Camoufox.
+    """Anti-detect browser CLI & Skills for AI agents, powered by CamouBrowser.
 
     Delegates cross-flag validation and profile path resolution to ``Flags``
     so option ordering on the command line never changes validation behavior.
     """
     try:
+        if _fixed_engine is not None and engine is not None and engine != _fixed_engine:
+            raise ValueError(
+                f"--engine {engine} conflicts with '{_fixed_engine}' shorthand"
+            )
+        resolved_engine = _fixed_engine or engine or DEFAULT_ENGINE
+
         ctx.obj = Flags.from_cli_options(
+            engine=resolved_engine,
             session=session,
             share=share,
             runtime_dir=runtime_dir,
@@ -205,7 +222,9 @@ def global_options(
             geoip=geoip,
             locale=locale,
             clone_from=clone_from,
-            resolve_profile_path=ops.get_profile_path,
+            resolve_profile_path=lambda name: ops.get_profile_path(
+                name, resolved_engine
+            ),
         )
     except (ValidationError, ValueError) as e:
         print(f"Error: {_format_flag_error(e)}", file=sys.stderr)
@@ -269,6 +288,7 @@ def open_(
             id="r1",
             params=OpenParams(
                 url=url,
+                engine=f.engine if f.engine != DEFAULT_ENGINE else None,
                 headless=False if f.headed else None,
                 timeout=f.timeout,
                 persistent=f.persistent,
@@ -594,13 +614,23 @@ def close_tab(ctx: typer.Context) -> None:
 
 @app.command()
 def install(
+    ctx: typer.Context,
     with_deps: Annotated[
         bool,
         typer.Option("--with-deps", help="Also install system libraries (Linux only)."),
     ] = False,
+    all_engines: Annotated[
+        bool,
+        typer.Option(
+            "--all",
+            help="Install all supported engines (camoucat and camouwolf).",
+        ),
+    ] = False,
 ) -> None:
-    """Download the Camoufox browser."""
-    ops.install_browser(with_deps)
+    """Download the browser binary for the selected Engine."""
+    f = cast(Flags, ctx.obj)
+    engines = tuple(Engine) if all_engines else (f.engine,)
+    ops.install_browser(with_deps, engines=engines)
 
 
 @app.command()
@@ -614,7 +644,7 @@ def sessions(
     """List active sessions, or persistent profiles with --persistent."""
     f = cast(Flags, ctx.obj)
     if persistent:
-        _print_persistent_profiles(f.json_output)
+        _print_persistent_profiles(f.json_output, f.engine)
         return
 
     try:
@@ -632,9 +662,11 @@ def sessions(
             print(f"{s.name} (browser: {s.browser})" if s.shared else s.name)
 
 
-def _print_persistent_profiles(json_mode: bool) -> None:
+def _print_persistent_profiles(
+    json_mode: bool, engine: Engine = DEFAULT_ENGINE
+) -> None:
     try:
-        names = ops.list_persistent_sessions()
+        names = ops.list_persistent_sessions(engine)
     except Exception as e:
         print(f"Error: {e}", file=sys.stderr)
         raise typer.Exit(1) from e
@@ -644,7 +676,7 @@ def _print_persistent_profiles(json_mode: bool) -> None:
     elif not names:
         print("No persistent profiles.")
     else:
-        print(f"From {ops.PROFILES_DIR}/:\n")
+        print(f"From {os.path.join(ops.PROFILES_DIR, str(engine))}/:\n")
         for s in names:
             print(f"  {s}")
 
@@ -780,5 +812,23 @@ def _format_tabs(tabs: list[Tab]) -> str:
     return "\n".join(lines)
 
 
+def _run_with_fixed_engine(engine: Engine) -> None:
+    global _fixed_engine
+    prev = _fixed_engine
+    _fixed_engine = engine
+    try:
+        app()
+    finally:
+        _fixed_engine = prev
+
+
 def main() -> None:
     app()
+
+
+def main_camoucat() -> None:
+    _run_with_fixed_engine(Engine.CAMOUCAT)
+
+
+def main_camouwolf() -> None:
+    _run_with_fixed_engine(Engine.CAMOUWOLF)

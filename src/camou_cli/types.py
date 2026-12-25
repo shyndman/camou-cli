@@ -16,7 +16,7 @@ from typing import ClassVar, Self, TypedDict
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from .browser import FLAG_CLONE_FROM, FLAG_PERSISTENT
+from .browser import DEFAULT_ENGINE, FLAG_CLONE_FROM, FLAG_PERSISTENT, Engine
 
 DEFAULT_SESSION: str = "default"
 DEFAULT_IDLE_TIMEOUT: int = 1800
@@ -67,6 +67,7 @@ class Flags(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
 
+    engine: Engine = DEFAULT_ENGINE
     session: str = DEFAULT_SESSION
     share: str | None = None
     runtime_dir: str = DEFAULT_RUNTIME_DIR
@@ -96,6 +97,7 @@ class Flags(BaseModel):
     def from_cli_options(
         cls,
         *,
+        engine: Engine = DEFAULT_ENGINE,
         session: str | None,
         share: str | None,
         runtime_dir: str,
@@ -131,6 +133,7 @@ class Flags(BaseModel):
         )
 
         return cls(
+            engine=engine,
             session=resolved_session,
             share=share,
             runtime_dir=runtime_dir,

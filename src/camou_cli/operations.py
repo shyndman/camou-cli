@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 
+from .browser import DEFAULT_ENGINE, Engine
 from .protocol import (
     Command,
     ErrorResponse,
@@ -172,15 +173,16 @@ def list_sessions(runtime_dir: str = DEFAULT_RUNTIME_DIR) -> list[SessionInfo]:
     return list(response.data.sessions)
 
 
-def get_profile_path(session: str) -> str:
-    return os.path.join(PROFILES_DIR, session)
+def get_profile_path(session: str, engine: Engine = DEFAULT_ENGINE) -> str:
+    return os.path.join(PROFILES_DIR, str(engine), session)
 
 
-def list_persistent_sessions() -> list[str]:
+def list_persistent_sessions(engine: Engine = DEFAULT_ENGINE) -> list[str]:
+    engine_dir = os.path.join(PROFILES_DIR, str(engine))
     profiles: list[str] = []
     try:
-        for name in os.listdir(PROFILES_DIR):
-            if os.path.isdir(os.path.join(PROFILES_DIR, name)):
+        for name in os.listdir(engine_dir):
+            if os.path.isdir(os.path.join(engine_dir, name)):
                 profiles.append(name)
     except OSError:
         pass
@@ -188,13 +190,22 @@ def list_persistent_sessions() -> list[str]:
     return profiles
 
 
-def install_browser(with_deps: bool) -> None:
-    print("[camou-cli] Downloading browser...", file=sys.stderr)
-    from camoufox.pkgman import CamoufoxFetcher
+def install_browser(
+    with_deps: bool,
+    *,
+    engines: tuple[Engine, ...] = (DEFAULT_ENGINE,),
+) -> None:
+    for engine in engines:
+        print(f"[camou-cli] Downloading {engine} browser...", file=sys.stderr)
+        if engine is Engine.CAMOUWOLF:
+            from camoucore.camouwolf.pkgman import CamouwolfFetcher
 
-    fetcher = CamoufoxFetcher()
-    fetcher.install()
-    print("[camou-cli] Browser installed.", file=sys.stderr)
+            CamouwolfFetcher().install()
+        else:
+            from camoucore.camoucat.pkgman import CamoucatFetcher
+
+            CamoucatFetcher().install()
+        print(f"[camou-cli] {engine} browser installed.", file=sys.stderr)
     if with_deps:
         _install_system_deps()
 

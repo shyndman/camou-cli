@@ -8,6 +8,7 @@ import pytest
 from camou_cli.browser import (
     BrowserLaunchConfig,
     BrowserRuntime,
+    Engine,
     Geo,
 )
 from camou_cli.browser._identity import (
@@ -192,3 +193,28 @@ class TestPersistentIdentityLifecycle:
         assert kwargs["fingerprint"] == {"navigator": {"platform": "Linux"}}
         assert (profile_dir / IDENTITY_FILENAME).exists()
         await runtime.close()
+
+    def test_load_or_create_rejects_engine_mismatch(self, tmp_path: Path) -> None:
+        profile_dir = tmp_path / "profile-engine"
+        provider = FakeIdentityProvider()
+
+        ident = load_or_create(
+            str(profile_dir),
+            locale=None,
+            proxy=None,
+            geoip=False,
+            engine=Engine.CAMOUCAT,
+            provider=provider,
+        )
+        assert ident.engine is Engine.CAMOUCAT
+        assert provider.generated_for_engine == [Engine.CAMOUCAT]
+
+        with pytest.raises(ValueError, match="belongs to engine 'camoucat'"):
+            _ = load_or_create(
+                str(profile_dir),
+                locale=None,
+                proxy=None,
+                geoip=False,
+                engine=Engine.CAMOUWOLF,
+                provider=provider,
+            )

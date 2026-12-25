@@ -23,6 +23,7 @@ from camou_cli.browser import (
     BrowserLaunchRequest,
     BrowserLaunchResult,
     BrowserRuntime,
+    Engine,
     LaunchConfigConflictError,
 )
 from camou_cli.browser._proxy import ProxySettings
@@ -170,6 +171,10 @@ class _LaunchBrowser:
         return await self._context.new_page()
 
 
+def _noop_ensure(_engine: Engine = Engine.CAMOUCAT) -> None:
+    return None
+
+
 class _FakeAsyncCamoufox:
     """Stand-in for camoufox.async_api.AsyncCamoufox capturing launch kwargs."""
 
@@ -196,9 +201,9 @@ class TestBrowserRuntimeAndSessionTabs:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(
-            browser_runtime_mod, "_ensure_browser_installed", lambda: None
+            browser_runtime_mod, "_ensure_browser_installed", _noop_ensure
         )
-        monkeypatch.setattr(browser_runtime_mod, "AsyncCamoufox", _FakeAsyncCamoufox)
+        monkeypatch.setattr(browser_runtime_mod, "AsyncCamoucat", _FakeAsyncCamoufox)
         _FakeAsyncCamoufox.enter_calls = 0
         _FakeAsyncCamoufox.last_browser = None
 
@@ -272,9 +277,9 @@ class TestProxyCredentialScoping:
 
     async def _launch(self, monkeypatch: pytest.MonkeyPatch) -> BrowserRuntime:
         monkeypatch.setattr(
-            browser_runtime_mod, "_ensure_browser_installed", lambda: None
+            browser_runtime_mod, "_ensure_browser_installed", _noop_ensure
         )
-        monkeypatch.setattr(browser_runtime_mod, "AsyncCamoufox", _FakeAsyncCamoufox)
+        monkeypatch.setattr(browser_runtime_mod, "AsyncCamoucat", _FakeAsyncCamoufox)
         _FakeAsyncCamoufox.last_kwargs = None
         runtime = BrowserRuntime(browser_id="proxy-test")
         _ = await runtime.open_initial_or_new_tab(
@@ -405,9 +410,9 @@ class TestLaunchConfigCloneAndRollback:
                 return False
 
         monkeypatch.setattr(
-            browser_runtime_mod, "_ensure_browser_installed", lambda: None
+            browser_runtime_mod, "_ensure_browser_installed", _noop_ensure
         )
-        monkeypatch.setattr(browser_runtime_mod, "AsyncCamoufox", _FailNewPageCamoufox)
+        monkeypatch.setattr(browser_runtime_mod, "AsyncCamoucat", _FailNewPageCamoufox)
 
         runtime = BrowserRuntime(browser_id="s1")
         with pytest.raises(RuntimeError, match="new_page failed"):

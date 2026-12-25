@@ -15,6 +15,7 @@ from typing import cast, override
 import pytest
 from playwright.async_api import Page
 
+from camou_cli.browser import Engine
 from camou_cli.protocol import (
     ErrorResponse,
     OkResponse,
@@ -24,6 +25,7 @@ from camou_cli.protocol import (
     decode_response,
 )
 from camou_cli.server import DaemonServer
+from camou_cli.sessions._registry import _BrowserKey
 from camou_cli.types import Tab, resolve_runtime_paths
 
 FIXTURE_URL = "file://" + os.path.join(os.path.dirname(__file__), "fixture.html")
@@ -562,7 +564,9 @@ class TestE2E:
                     },
                 )
             ).success
-            shared_ctx = server.registry._browsers["pool"].browser.get_context()
+            shared_ctx = server.registry._browsers[
+                _BrowserKey(engine=Engine.CAMOUCAT, name="pool")
+            ].browser.get_context()
             assert len(shared_ctx.pages) == 1
 
             # 2. Second Tenant Session joins same Shared Browser.
@@ -891,7 +895,9 @@ class TestE2E:
 
             assert sessions == expected
             assert thread.is_alive()
-            shared_ctx = server.registry._browsers["pool"].browser.get_context()
+            shared_ctx = server.registry._browsers[
+                _BrowserKey(engine=Engine.CAMOUCAT, name="pool")
+            ].browser.get_context()
             assert len(shared_ctx.pages) == 1
             assert (
                 data(
@@ -1309,7 +1315,9 @@ class TestDynamicTabLifecycleE2E:
 
                 assert sessions == expected
                 assert not daemon_task.done()
-                shared_ctx = server.registry._browsers["pool"].browser.get_context()
+                shared_ctx = server.registry._browsers[
+                    _BrowserKey(engine=Engine.CAMOUCAT, name="pool")
+                ].browser.get_context()
                 assert len(shared_ctx.pages) == 1
                 w2_alive = data(
                     await _send_async_command(
