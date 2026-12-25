@@ -68,6 +68,7 @@ class Flags(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
 
     engine: Engine = DEFAULT_ENGINE
+    engine_explicit: bool = False
     session: str = DEFAULT_SESSION
     share: str | None = None
     runtime_dir: str = DEFAULT_RUNTIME_DIR
@@ -98,6 +99,7 @@ class Flags(BaseModel):
         cls,
         *,
         engine: Engine = DEFAULT_ENGINE,
+        engine_explicit: bool = False,
         session: str | None,
         share: str | None,
         runtime_dir: str,
@@ -134,6 +136,7 @@ class Flags(BaseModel):
 
         return cls(
             engine=engine,
+            engine_explicit=engine_explicit,
             session=resolved_session,
             share=share,
             runtime_dir=runtime_dir,

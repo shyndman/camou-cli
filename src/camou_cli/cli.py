@@ -72,7 +72,6 @@ from .types import (
 PACKAGE_NAME = "camou-cli"
 CLI_CONNECT_MAX_ATTEMPTS: int = 5
 CLI_CONNECT_RETRY_DELAY_S: float = 0.2
-_fixed_engine: Engine | None = None
 
 logger = logging.getLogger(__name__)
 
@@ -202,14 +201,18 @@ def global_options(
     so option ordering on the command line never changes validation behavior.
     """
     try:
-        if _fixed_engine is not None and engine is not None and engine != _fixed_engine:
+        raw_obj = cast(object, ctx.obj)
+        fixed_engine = raw_obj if isinstance(raw_obj, Engine) else None
+        if fixed_engine is not None and engine is not None and engine != fixed_engine:
             raise ValueError(
-                f"--engine {engine} conflicts with '{_fixed_engine}' shorthand"
+                f"--engine {engine} conflicts with '{fixed_engine}' shorthand"
             )
-        resolved_engine = _fixed_engine or engine or DEFAULT_ENGINE
+        resolved_engine = fixed_engine or engine or DEFAULT_ENGINE
+        engine_explicit = fixed_engine is not None or engine is not None
 
         ctx.obj = Flags.from_cli_options(
             engine=resolved_engine,
+            engine_explicit=engine_explicit,
             session=session,
             share=share,
             runtime_dir=runtime_dir,
@@ -288,7 +291,7 @@ def open_(
             id="r1",
             params=OpenParams(
                 url=url,
-                engine=f.engine if f.engine != DEFAULT_ENGINE else None,
+                engine=f.engine if f.engine_explicit else None,
                 headless=False if f.headed else None,
                 timeout=f.timeout,
                 persistent=f.persistent,
@@ -615,6 +618,13 @@ def close_tab(ctx: typer.Context) -> None:
 @app.command()
 def install(
     ctx: typer.Context,
+    engine: Annotated[
+        Engine | None,
+        typer.Option(
+            "--engine",
+            help="Engine to install: camoucat (Firefox) or camouwolf (Chromium).",
+        ),
+    ] = None,
     with_deps: Annotated[
         bool,
         typer.Option("--with-deps", help="Also install system libraries (Linux only)."),
@@ -629,7 +639,14 @@ def install(
 ) -> None:
     """Download the browser binary for the selected Engine."""
     f = cast(Flags, ctx.obj)
-    engines = tuple(Engine) if all_engines else (f.engine,)
+    if engine is not None and f.engine_explicit and engine != f.engine:
+        print(
+            f"Error: --engine {engine} conflicts with '{f.engine}'",
+            file=sys.stderr,
+        )
+        raise typer.Exit(1)
+    target_engine = engine if engine is not None else f.engine
+    engines = tuple(Engine) if all_engines else (target_engine,)
     ops.install_browser(with_deps, engines=engines)
 
 
@@ -812,23 +829,16 @@ def _format_tabs(tabs: list[Tab]) -> str:
     return "\n".join(lines)
 
 
-def _run_with_fixed_engine(engine: Engine) -> None:
-    global _fixed_engine
-    prev = _fixed_engine
-    _fixed_engine = engine
-    try:
-        app()
-    finally:
-        _fixed_engine = prev
-
-
 def main() -> None:
+    """CLI entry point for ``camou``."""
     app()
 
 
 def main_camoucat() -> None:
-    _run_with_fixed_engine(Engine.CAMOUCAT)
+    """CLI entry point for ``camouc`` (Camoucat shorthand)."""
+    app(obj=Engine.CAMOUCAT)
 
 
 def main_camouwolf() -> None:
-    _run_with_fixed_engine(Engine.CAMOUWOLF)
+    """CLI entry point for ``camouw`` (Camouwolf shorthand)."""
+    app(obj=Engine.CAMOUWOLF)

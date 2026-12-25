@@ -15,7 +15,6 @@ import pytest
 from pydantic import JsonValue, ValidationError
 from typer.testing import CliRunner
 
-from camou_cli import cli as cli_mod
 from camou_cli import operations as ops
 from camou_cli.browser import Engine
 from camou_cli.cli import _format_tabs, app, print_response
@@ -799,16 +798,23 @@ class TestCli:
         )
 
     def test_fixed_engine_shorthand_rejects_conflicting_engine(
-        self, cap: dict[str, object], monkeypatch: pytest.MonkeyPatch
+        self, cap: dict[str, object]
     ):
-        monkeypatch.setattr(cli_mod, "_fixed_engine", Engine.CAMOUWOLF)
-        ok_res = runner.invoke(app, ["open", "https://x"])
+        ok_res = runner.invoke(app, ["open", "https://x"], obj=Engine.CAMOUWOLF)
         assert ok_res.exit_code == 0
         cmd = cap["command"]
         assert isinstance(cmd, OpenCommand)
         assert cmd.params.engine is Engine.CAMOUWOLF
 
-        bad_res = runner.invoke(app, ["--engine", "camoucat", "open", "https://x"])
+        cat_res = runner.invoke(app, ["open", "https://x"], obj=Engine.CAMOUCAT)
+        assert cat_res.exit_code == 0
+        cat_cmd = cap["command"]
+        assert isinstance(cat_cmd, OpenCommand)
+        assert cat_cmd.params.engine is Engine.CAMOUCAT
+
+        bad_res = runner.invoke(
+            app, ["--engine", "camoucat", "open", "https://x"], obj=Engine.CAMOUWOLF
+        )
         assert bad_res.exit_code == 1
 
     def test_install_respects_engine_and_all(self, monkeypatch: pytest.MonkeyPatch):
@@ -823,9 +829,11 @@ class TestCli:
 
         assert runner.invoke(app, ["install"]).exit_code == 0
         assert runner.invoke(app, ["--engine", "camouwolf", "install"]).exit_code == 0
+        assert runner.invoke(app, ["install", "--engine", "camouwolf"]).exit_code == 0
         assert runner.invoke(app, ["install", "--all"]).exit_code == 0
         assert calls == [
             (False, (Engine.CAMOUCAT,)),
+            (False, (Engine.CAMOUWOLF,)),
             (False, (Engine.CAMOUWOLF,)),
             (False, (Engine.CAMOUCAT, Engine.CAMOUWOLF)),
         ]

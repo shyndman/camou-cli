@@ -174,10 +174,12 @@ def list_sessions(runtime_dir: str = DEFAULT_RUNTIME_DIR) -> list[SessionInfo]:
 
 
 def get_profile_path(session: str, engine: Engine = DEFAULT_ENGINE) -> str:
+    """Return the managed profile directory for ``session`` under ``engine``."""
     return os.path.join(PROFILES_DIR, str(engine), session)
 
 
 def list_persistent_sessions(engine: Engine = DEFAULT_ENGINE) -> list[str]:
+    """Return sorted on-disk persistent profile names for ``engine``."""
     engine_dir = os.path.join(PROFILES_DIR, str(engine))
     profiles: list[str] = []
     try:
@@ -195,6 +197,7 @@ def install_browser(
     *,
     engines: tuple[Engine, ...] = (DEFAULT_ENGINE,),
 ) -> None:
+    """Download browser binaries for ``engines`` and optionally system deps."""
     for engine in engines:
         print(f"[camou-cli] Downloading {engine} browser...", file=sys.stderr)
         if engine is Engine.CAMOUWOLF:
