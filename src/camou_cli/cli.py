@@ -65,9 +65,11 @@ from .protocol import (
     WaitCommand,
     WaitParams,
 )
+from .snapshot_format import print_colored_snapshot, should_use_color
 from .types import (
     DEFAULT_IDLE_TIMEOUT,
     DEFAULT_RUNTIME_DIR,
+    ColorMode,
     Flags,
     Tab,
 )
@@ -181,6 +183,15 @@ def global_options(
         bool,
         typer.Option("--json", help="Print raw JSON instead of formatted output."),
     ] = False,
+    color: Annotated[
+        ColorMode,
+        typer.Option(
+            "--color",
+            help=(
+                "Color output for Snapshots and Snapshot Diffs: auto, always, or never."
+            ),
+        ),
+    ] = ColorMode.AUTO,
     persistent: Annotated[
         bool,
         typer.Option(
@@ -266,6 +277,7 @@ def global_options(
             headed=headed,
             timeout=timeout,
             json_output=json_output,
+            color=color,
             persistent=persistent,
             user_data_dir=user_data_dir,
             proxy=proxy,
@@ -303,7 +315,7 @@ def _run(ctx: typer.Context, command: SessionCommand) -> None:
     for attempt in range(CLI_CONNECT_MAX_ATTEMPTS):
         try:
             response = ops.send_command(sock, cmd)
-            print_response(response, f.json_output)
+            print_response(response, f.json_output, color=f.color)
             return
         except ops.ResponseError as e:
             _abort_on_response_error(e)
@@ -845,7 +857,12 @@ def import_(
 # ---------------------------------------------------------------------------
 
 
-def print_response(response: Response, json_mode: bool) -> None:
+def print_response(
+    response: Response,
+    json_mode: bool,
+    *,
+    color: ColorMode = ColorMode.AUTO,
+) -> None:
     if json_mode:
         print(response.model_dump_json(indent=2, exclude_none=True))
         return
@@ -876,7 +893,7 @@ def print_response(response: Response, json_mode: bool) -> None:
         print(resp_data.url)
 
     if has_snapshot:
-        _print_snapshot(resp_data)
+        _print_snapshot(resp_data, color=color)
     elif resp_data.text is not None:
         print(resp_data.text)
     elif resp_data.result is not None:
@@ -893,7 +910,16 @@ def print_response(response: Response, json_mode: bool) -> None:
         print(_format_tabs(tabs))
 
 
-def _print_snapshot(resp_data: ResponseData) -> None:
+def _print_snapshot(resp_data: ResponseData, *, color: ColorMode) -> None:
+    if should_use_color(color, is_tty=sys.stdout.isatty()):
+        print_colored_snapshot(
+            snapshot=resp_data.snapshot,
+            snapshot_diff=resp_data.snapshot_diff,
+            snapshot_unchanged=resp_data.snapshot_unchanged,
+            snapshot_path=resp_data.snapshot_path,
+        )
+        return
+
     text = (
         resp_data.snapshot
         if resp_data.snapshot is not None

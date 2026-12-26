@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import ClassVar, Self, TypedDict
 
 from pydantic import BaseModel, ConfigDict, model_validator
@@ -47,6 +48,14 @@ def resolve_runtime_paths(runtime_dir: str = DEFAULT_RUNTIME_DIR) -> RuntimePath
     )
 
 
+class ColorMode(StrEnum):
+    """CLI color activation policy (``--color``)."""
+
+    AUTO = "auto"
+    ALWAYS = "always"
+    NEVER = "never"
+
+
 class Tab(TypedDict):
     """One open browser Tab, as surfaced by ``Session.get_tabs``."""
 
@@ -75,6 +84,7 @@ class Flags(BaseModel):
     headed: bool = False
     timeout: int = DEFAULT_IDLE_TIMEOUT
     json_output: bool = False
+    color: ColorMode = ColorMode.AUTO
     persistent: str | None = None
     proxy: str | None = None
     geoip: bool = True
@@ -106,6 +116,7 @@ class Flags(BaseModel):
         headed: bool,
         timeout: int,
         json_output: bool,
+        color: ColorMode = ColorMode.AUTO,
         persistent: bool,
         user_data_dir: str | None,
         proxy: str | None,
@@ -143,6 +154,7 @@ class Flags(BaseModel):
             headed=headed,
             timeout=timeout,
             json_output=json_output,
+            color=color,
             persistent=resolved_persistent,
             proxy=proxy,
             geoip=geoip,

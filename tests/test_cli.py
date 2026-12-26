@@ -14,6 +14,7 @@ from typing import cast
 
 import pytest
 from pydantic import JsonValue, ValidationError
+from rich.text import Text
 from typer.testing import CliRunner
 
 from camou_cli import operations as ops
@@ -61,7 +62,7 @@ from camou_cli.protocol import (
     decode_response,
     encode_command,
 )
-from camou_cli.types import Flags, Tab
+from camou_cli.types import ColorMode, Flags, Tab
 
 runner = CliRunner()
 
@@ -1079,6 +1080,76 @@ class TestPrintResponseSnapshot:
             '- heading "Example" [ref=e1]',
             "[snapshot: /tmp/snap-0001.yml]",
         ]
+
+    def test_color_always_emits_truecolor_ansi(
+        self, capsys: pytest.CaptureFixture[str]
+    ):
+        resp = OkResponse(
+            id="r1",
+            data=ResponseData(
+                snapshot='- button "Submit" [ref=e1]',
+                snapshot_path="/tmp/snap-0001.yml",
+            ),
+        )
+        print_response(resp, json_mode=False, color=ColorMode.ALWAYS)
+        out = capsys.readouterr().out
+        assert "\x1b[38;2;" in out
+        assert "@e1" in Text.from_ansi(out).plain
+
+    def test_color_never_stays_plain_even_with_force_color(
+        self,
+        capsys: pytest.CaptureFixture[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        monkeypatch.setenv("FORCE_COLOR", "1")
+        resp = OkResponse(
+            id="r1",
+            data=ResponseData(
+                snapshot='- button "Submit" [ref=e1]',
+                snapshot_path="/tmp/snap-0001.yml",
+            ),
+        )
+        print_response(resp, json_mode=False, color=ColorMode.NEVER)
+        out = capsys.readouterr().out
+        assert "\x1b[" not in out
+        assert out.splitlines() == [
+            '- button "Submit" [ref=e1]',
+            "[snapshot: /tmp/snap-0001.yml]",
+        ]
+
+    def test_json_mode_ignores_color_always(self, capsys: pytest.CaptureFixture[str]):
+        resp = OkResponse(
+            id="r1",
+            data=ResponseData(snapshot='- button "Submit" [ref=e1]'),
+        )
+        print_response(resp, json_mode=True, color=ColorMode.ALWAYS)
+        out = capsys.readouterr().out
+        assert "\x1b[" not in out
+        payload = decode_response(out)
+        assert isinstance(payload, OkResponse)
+
+    def test_cli_color_flag_wires_through_and_bind_rejects_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        def fake_ensure(_runtime_dir: str) -> None:
+            pass
+
+        def fake_send(_sock_path: str, _command: Command) -> OkResponse:
+            return OkResponse(
+                id="r1",
+                data=ResponseData(snapshot='- button "Go" [ref=e1]'),
+            )
+
+        monkeypatch.setattr(ops, "ensure_daemon", fake_ensure)
+        monkeypatch.setattr(ops, "send_command", fake_send)
+
+        res = runner.invoke(app, ["--color", "always", "snapshot"])
+        assert res.exit_code == 0
+        assert "\x1b[38;2;" in res.output
+
+        bind_res = runner.invoke(app, ["--color", "always", "bind"])
+        assert bind_res.exit_code == 1
+        assert "--color" in bind_res.output
 
 
 class TestSendCommandRetrySafety:

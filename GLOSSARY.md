@@ -31,3 +31,11 @@ _Avoid_: Guest session, shared session, sharing session, tab-group-owning sessio
 **Tab**:
 A single browser page within a Session.
 _Avoid_: Page
+
+**Snapshot**:
+The captured ARIA accessibility tree for a **Tab**, annotated with `@ref` handles for interaction commands.
+_Avoid_: Aria tree, accessibility tree, DOM snapshot
+
+**Snapshot Diff**:
+The unified diff between a **Tab**'s previous and current **Snapshot** on the same document.
+_Avoid_: Tree diff, aria diff
