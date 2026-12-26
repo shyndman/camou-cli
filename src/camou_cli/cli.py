@@ -6,8 +6,13 @@ import importlib.metadata
 import json
 import logging
 import os
+import re
+import secrets
+import shlex
 import sys
 import time
+from dataclasses import dataclass
+from enum import StrEnum
 from typing import Annotated, NoReturn, cast
 
 import typer
@@ -80,6 +85,35 @@ _PANEL_INSPECTION = "Inspection"
 _PANEL_INTERACTION = "Interaction"
 _PANEL_TABS = "Tabs"
 _PANEL_SESSIONS = "Sessions & Browser"
+
+DEFAULT_BIND_NAME: str = "mycamou"
+_BIND_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
+_FISH_SAFE_RE = re.compile(r"^[A-Za-z0-9_./:@%+=,-]+$")
+_BIND_ALLOWED_PARAMS: frozenset[str] = frozenset({"engine", "share", "runtime_dir"})
+
+
+class Shell(StrEnum):
+    """Target shell syntax for ``camou bind``."""
+
+    POSIX = "posix"
+    FISH = "fish"
+
+
+@dataclass(frozen=True)
+class _BindOptions:
+    """Global options forwarded into ``camou bind``."""
+
+    engine: Engine | None
+    share: str | None
+    runtime_dir: str | None
+
+
+def _fish_quote(value: str) -> str:
+    """Quote a single argument for fish shell."""
+    if value and _FISH_SAFE_RE.match(value):
+        return value
+    escaped = value.replace("\\", "\\\\").replace("'", "\\'")
+    return f"'{escaped}'"
 
 
 def _version_callback(value: bool) -> None:
@@ -205,14 +239,27 @@ def global_options(
     so option ordering on the command line never changes validation behavior.
     """
     try:
-        raw_obj = cast(object, ctx.obj)
-        fixed_engine = raw_obj if isinstance(raw_obj, Engine) else None
-        if fixed_engine is not None and engine is not None and engine != fixed_engine:
-            raise ValueError(
-                f"--engine {engine} conflicts with '{fixed_engine}' shorthand"
+        if ctx.invoked_subcommand == "bind":
+            rejected = [
+                (p.opts or p.secondary_opts)[0]
+                for p in ctx.command.params
+                if p.name is not None
+                and p.name not in _BIND_ALLOWED_PARAMS
+                and (src := ctx.get_parameter_source(p.name)) is not None
+                and src.name == "COMMANDLINE"
+            ]
+            if rejected:
+                raise ValueError(f"{', '.join(rejected)} cannot be used with 'bind'")
+
+            ctx.obj = _BindOptions(
+                engine=engine,
+                share=share,
+                runtime_dir=runtime_dir if runtime_dir != DEFAULT_RUNTIME_DIR else None,
             )
-        resolved_engine = fixed_engine or engine or DEFAULT_ENGINE
-        engine_explicit = fixed_engine is not None or engine is not None
+            return
+
+        resolved_engine = engine or DEFAULT_ENGINE
+        engine_explicit = engine is not None
 
         ctx.obj = Flags.from_cli_options(
             engine=resolved_engine,
@@ -603,6 +650,55 @@ def close(ctx: typer.Context) -> None:
 
 
 @app.command(rich_help_panel=_PANEL_SESSIONS)
+def bind(
+    ctx: typer.Context,
+    name: Annotated[
+        str,
+        typer.Argument(
+            help=f"Shell function name to define (default: {DEFAULT_BIND_NAME})."
+        ),
+    ] = DEFAULT_BIND_NAME,
+    shell: Annotated[
+        Shell | None,
+        typer.Option(
+            "--shell",
+            help="Target shell syntax: posix or fish (auto-detected from $SHELL).",
+        ),
+    ] = None,
+) -> None:
+    """Print a shell function bound to a fresh Session ID for eval/source."""
+    if not _BIND_NAME_RE.match(name):
+        print(
+            f"Error: invalid function name '{name}'; "
+            + "must match [A-Za-z_][A-Za-z0-9_-]*",
+            file=sys.stderr,
+        )
+        raise typer.Exit(1)
+
+    opts = cast(_BindOptions, ctx.obj)
+    parts: list[str] = ["camou"]
+    if opts.engine is not None:
+        parts.extend(["--engine", str(opts.engine)])
+    if opts.runtime_dir is not None:
+        parts.extend(["--runtime-dir", opts.runtime_dir])
+    parts.extend(["--session", secrets.token_hex(4)])
+    if opts.share is not None:
+        parts.extend(["--share", opts.share])
+
+    target_shell = shell or (
+        Shell.FISH
+        if os.path.basename(os.environ.get("SHELL", "")) == "fish"
+        else Shell.POSIX
+    )
+    if target_shell is Shell.FISH:
+        cmd = " ".join(_fish_quote(p) for p in parts)
+        print(f"function {name}; {cmd} $argv; end")
+    else:
+        cmd = " ".join(shlex.quote(p) for p in parts)
+        print(f'{name}() {{ {cmd} "$@"; }}')
+
+
+@app.command(rich_help_panel=_PANEL_SESSIONS)
 def install(
     ctx: typer.Context,
     engine: Annotated[
@@ -819,13 +915,3 @@ def _format_tabs(tabs: list[Tab]) -> str:
 def main() -> None:
     """CLI entry point for ``camou``."""
     app()
-
-
-def main_camoucat() -> None:
-    """CLI entry point for ``camouc`` (Camoucat shorthand)."""
-    app(obj=Engine.CAMOUCAT)
-
-
-def main_camouwolf() -> None:
-    """CLI entry point for ``camouw`` (Camouwolf shorthand)."""
-    app(obj=Engine.CAMOUWOLF)

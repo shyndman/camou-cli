@@ -3,6 +3,7 @@
 import importlib.metadata
 import json
 import os
+import re
 import socket
 import subprocess
 import tempfile
@@ -787,7 +788,7 @@ class TestCli:
         assert "command" not in cap
         assert "runtime_dir" not in cap
 
-    # --- Engine selection & shorthands ---
+    # --- Engine selection ---
     def test_engine_camouwolf_sets_wire_engine_and_nested_profile(
         self, cap: dict[str, object]
     ):
@@ -801,26 +802,6 @@ class TestCli:
         assert cmd.params.persistent == os.path.expanduser(
             "~/.camou-cli/profiles/camouwolf/default"
         )
-
-    def test_fixed_engine_shorthand_rejects_conflicting_engine(
-        self, cap: dict[str, object]
-    ):
-        ok_res = runner.invoke(app, ["open", "https://x"], obj=Engine.CAMOUWOLF)
-        assert ok_res.exit_code == 0
-        cmd = cap["command"]
-        assert isinstance(cmd, OpenCommand)
-        assert cmd.params.engine is Engine.CAMOUWOLF
-
-        cat_res = runner.invoke(app, ["open", "https://x"], obj=Engine.CAMOUCAT)
-        assert cat_res.exit_code == 0
-        cat_cmd = cap["command"]
-        assert isinstance(cat_cmd, OpenCommand)
-        assert cat_cmd.params.engine is Engine.CAMOUCAT
-
-        bad_res = runner.invoke(
-            app, ["--engine", "camoucat", "open", "https://x"], obj=Engine.CAMOUWOLF
-        )
-        assert bad_res.exit_code == 1
 
     def test_install_respects_engine_and_all(self, monkeypatch: pytest.MonkeyPatch):
         calls: list[tuple[bool, tuple[Engine, ...]]] = []
@@ -1236,3 +1217,105 @@ class TestFlagsValidation:
         assert flags.json_output is True
         assert flags.clone_from == str(tmp_path / "src")
         assert flags.persistent is None
+
+
+class TestBind:
+    def test_bind_default_posix_and_unique_sessions(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv("SHELL", "/bin/zsh")
+        res1 = runner.invoke(app, ["bind"])
+        res2 = runner.invoke(app, ["bind"])
+        assert res1.exit_code == 0
+        assert res2.exit_code == 0
+
+        out1 = res1.stdout.strip()
+        out2 = res2.stdout.strip()
+        m1 = re.fullmatch(
+            r'mycamou\(\) \{ camou --session ([0-9a-f]{8}) "\$@"; \}', out1
+        )
+        m2 = re.fullmatch(
+            r'mycamou\(\) \{ camou --session ([0-9a-f]{8}) "\$@"; \}', out2
+        )
+        assert m1 is not None
+        assert m2 is not None
+        assert m1.group(1) != m2.group(1)
+
+    def test_bind_shell_autodetect_and_override(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setenv("SHELL", "/usr/bin/fish")
+        fish_auto = runner.invoke(app, ["bind"])
+        assert fish_auto.exit_code == 0
+        assert re.fullmatch(
+            r"function mycamou; camou --session [0-9a-f]{8} \$argv; end",
+            fish_auto.stdout.strip(),
+        )
+
+        posix_override = runner.invoke(app, ["bind", "--shell", "posix"])
+        assert posix_override.exit_code == 0
+        assert re.fullmatch(
+            r'mycamou\(\) \{ camou --session [0-9a-f]{8} "\$@"; \}',
+            posix_override.stdout.strip(),
+        )
+
+        monkeypatch.setenv("SHELL", "/bin/bash")
+        fish_override = runner.invoke(app, ["bind", "--shell", "fish"])
+        assert fish_override.exit_code == 0
+        assert re.fullmatch(
+            r"function mycamou; camou --session [0-9a-f]{8} \$argv; end",
+            fish_override.stdout.strip(),
+        )
+
+    def test_bind_bakes_share_engine_and_runtime_dir(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv("SHELL", "/bin/bash")
+        res = runner.invoke(
+            app,
+            [
+                "--engine",
+                "camouwolf",
+                "--runtime-dir",
+                "/tmp/my rt",
+                "--share",
+                "default",
+                "bind",
+                "my-cam",
+            ],
+        )
+        assert res.exit_code == 0
+        assert re.fullmatch(
+            r"my-cam\(\) \{ camou --engine camouwolf --runtime-dir '/tmp/my rt' "
+            + r'--session [0-9a-f]{8} --share default "\$@"; \}',
+            res.stdout.strip(),
+        )
+
+    def test_bind_fish_quotes_special_chars(self, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setenv("SHELL", "/usr/bin/fish")
+        res = runner.invoke(app, ["--share", r"a'b\c", "bind"])
+        assert res.exit_code == 0
+        assert re.fullmatch(
+            r"function mycamou; camou --session [0-9a-f]{8} "
+            + r"--share 'a\\'b\\\\c' \$argv; end",
+            res.stdout.strip(),
+        )
+
+    @pytest.mark.parametrize("bad_name", ["123bad", "foo;rm", "a b", ""])
+    def test_bind_rejects_invalid_function_name(self, bad_name: str):
+        res = runner.invoke(app, ["bind", bad_name])
+        assert res.exit_code == 1
+        assert res.stdout == ""
+        assert "invalid function name" in res.stderr
+
+    @pytest.mark.parametrize(
+        "bad_args",
+        [
+            ["--session", "s1", "bind"],
+            ["--headed", "bind"],
+            ["--no-geoip", "bind"],
+        ],
+    )
+    def test_bind_rejects_disallowed_global_flags(self, bad_args: list[str]):
+        res = runner.invoke(app, bad_args)
+        assert res.exit_code == 1
+        assert res.stdout == ""
+        assert "cannot be used with 'bind'" in res.stderr

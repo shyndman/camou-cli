@@ -34,8 +34,6 @@ Issues = "https://github.com/shyndman/camou-cli/issues"
 
 [project.scripts]
 camou = "camou_cli.cli:main"
-camouc = "camou_cli.cli:main_camoucat"
-camouw = "camou_cli.cli:main_camouwolf"
 
 [build-system]
 requires = ["hatchling"]
