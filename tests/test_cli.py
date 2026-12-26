@@ -1231,37 +1231,33 @@ class TestBind:
 
         out1 = res1.stdout.strip()
         out2 = res2.stdout.strip()
-        m1 = re.fullmatch(
-            r'mycamou\(\) \{ camou --session ([0-9a-f]{8}) "\$@"; \}', out1
-        )
-        m2 = re.fullmatch(
-            r'mycamou\(\) \{ camou --session ([0-9a-f]{8}) "\$@"; \}', out2
-        )
+        m1 = re.fullmatch(r"alias mycamou='camou --session ([0-9a-f]{8})'", out1)
+        m2 = re.fullmatch(r"alias mycamou='camou --session ([0-9a-f]{8})'", out2)
         assert m1 is not None
         assert m2 is not None
         assert m1.group(1) != m2.group(1)
 
     def test_bind_shell_autodetect_and_override(self, monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setenv("SHELL", "/usr/bin/fish")
-        fish_auto = runner.invoke(app, ["bind"])
+        fish_auto = runner.invoke(app, ["--share", r"a'b", "bind"])
         assert fish_auto.exit_code == 0
         assert re.fullmatch(
-            r"function mycamou; camou --session [0-9a-f]{8} \$argv; end",
+            r"alias mycamou='camou --session [0-9a-f]{8} --share \\'a\\\\\\'b\\''",
             fish_auto.stdout.strip(),
         )
 
-        posix_override = runner.invoke(app, ["bind", "--shell", "posix"])
-        assert posix_override.exit_code == 0
-        assert re.fullmatch(
-            r'mycamou\(\) \{ camou --session [0-9a-f]{8} "\$@"; \}',
-            posix_override.stdout.strip(),
+        posix_override = runner.invoke(
+            app, ["--share", r"a'b", "bind", "--shell", "posix"]
         )
+        assert posix_override.exit_code == 0
+        assert "a'\\''b" not in posix_override.stdout  # outer-quoted for POSIX
+        assert posix_override.stdout.strip().startswith("alias mycamou=")
 
         monkeypatch.setenv("SHELL", "/bin/bash")
         fish_override = runner.invoke(app, ["bind", "--shell", "fish"])
         assert fish_override.exit_code == 0
         assert re.fullmatch(
-            r"function mycamou; camou --session [0-9a-f]{8} \$argv; end",
+            r"alias mycamou='camou --session [0-9a-f]{8}'",
             fish_override.stdout.strip(),
         )
 
@@ -1284,8 +1280,9 @@ class TestBind:
         )
         assert res.exit_code == 0
         assert re.fullmatch(
-            r"my-cam\(\) \{ camou --engine camouwolf --runtime-dir '/tmp/my rt' "
-            + r'--session [0-9a-f]{8} --share default "\$@"; \}',
+            r"alias my-cam='camou --engine camouwolf "
+            + r"--runtime-dir '\"'\"'/tmp/my rt'\"'\"' "
+            + r"--session [0-9a-f]{8} --share default'",
             res.stdout.strip(),
         )
 
@@ -1294,17 +1291,17 @@ class TestBind:
         res = runner.invoke(app, ["--share", r"a'b\c", "bind"])
         assert res.exit_code == 0
         assert re.fullmatch(
-            r"function mycamou; camou --session [0-9a-f]{8} "
-            + r"--share 'a\\'b\\\\c' \$argv; end",
+            r"alias mycamou='camou --session [0-9a-f]{8} "
+            + r"--share \\'a\\\\\\'b\\\\\\\\c\\''",
             res.stdout.strip(),
         )
 
     @pytest.mark.parametrize("bad_name", ["123bad", "foo;rm", "a b", "foo\n", ""])
-    def test_bind_rejects_invalid_function_name(self, bad_name: str):
+    def test_bind_rejects_invalid_alias_name(self, bad_name: str):
         res = runner.invoke(app, ["bind", bad_name])
         assert res.exit_code == 1
         assert res.stdout == ""
-        assert "invalid function name" in res.stderr
+        assert "invalid alias name" in res.stderr
 
     @pytest.mark.parametrize(
         "bad_args",

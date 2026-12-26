@@ -651,7 +651,7 @@ def bind(
     name: Annotated[
         str,
         typer.Argument(
-            help=f"Shell function name to define (default: {_DEFAULT_BIND_NAME})."
+            help=f"Shell alias name to define (default: {_DEFAULT_BIND_NAME})."
         ),
     ] = _DEFAULT_BIND_NAME,
     shell: Annotated[
@@ -662,11 +662,11 @@ def bind(
         ),
     ] = None,
 ) -> None:
-    """Print a shell function bound to a fresh Session ID for eval/source."""
+    """Print a shell alias bound to a fresh Session ID for eval/source."""
     if not _BIND_NAME_RE.fullmatch(name):
-        logger.debug("Rejected invalid bind function name: %r", name)
+        logger.debug("Rejected invalid bind alias name: %r", name)
         print(
-            f"Error: invalid function name '{name}'; "
+            f"Error: invalid alias name '{name}'; "
             + f"must match {_BIND_NAME_RE.pattern}",
             file=sys.stderr,
         )
@@ -689,18 +689,15 @@ def bind(
         else Shell.POSIX
     )
     logger.debug(
-        "Bound function '%s' (%s) to session '%s' (share=%s)",
+        "Bound alias '%s' (%s) to session '%s' (share=%s)",
         name,
         target_shell,
         session_id,
         opts.share,
     )
-    if target_shell is Shell.FISH:
-        cmd = " ".join(_fish_quote(p) for p in parts)
-        print(f"function {name}; {cmd} $argv; end")
-    else:
-        cmd = " ".join(shlex.quote(p) for p in parts)
-        print(f'{name}() {{ {cmd} "$@"; }}')
+    quote = _fish_quote if target_shell is Shell.FISH else shlex.quote
+    cmd = " ".join(quote(p) for p in parts)
+    print(f"alias {name}={quote(cmd)}")
 
 
 def _fish_quote(value: str) -> str:

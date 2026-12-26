@@ -8,7 +8,7 @@ Anti-detect browser CLI and daemon powered by CamouBrowser (Camoucat and Camouwo
 # Download the default browser binary (Camoucat / Firefox-based)
 camou install
 
-# Bind a shell function (`mycamou` by default) to a fresh Session on a Shared Browser.
+# Bind a shell alias (`mycamou` by default) to a fresh Session on a Shared Browser.
 # In fish: camou --share work bind | source
 eval "$(camou --share work bind)"
 
