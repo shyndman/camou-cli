@@ -65,7 +65,7 @@ from .protocol import (
     WaitCommand,
     WaitParams,
 )
-from .snapshot_format import print_colored_snapshot, should_use_color
+from .rendering import print_colored_snapshot, should_use_color
 from .types import (
     DEFAULT_IDLE_TIMEOUT,
     DEFAULT_RUNTIME_DIR,
@@ -912,12 +912,8 @@ def print_response(
 
 def _print_snapshot(resp_data: ResponseData, *, color: ColorMode) -> None:
     if should_use_color(color, is_tty=sys.stdout.isatty()):
-        print_colored_snapshot(
-            snapshot=resp_data.snapshot,
-            snapshot_diff=resp_data.snapshot_diff,
-            snapshot_unchanged=resp_data.snapshot_unchanged,
-            snapshot_path=resp_data.snapshot_path,
-        )
+        logger.debug("Rendering colored Snapshot output (mode=%s)", color)
+        print_colored_snapshot(resp_data)
         return
 
     text = (
