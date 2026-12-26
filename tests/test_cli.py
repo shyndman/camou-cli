@@ -1299,7 +1299,7 @@ class TestBind:
             res.stdout.strip(),
         )
 
-    @pytest.mark.parametrize("bad_name", ["123bad", "foo;rm", "a b", ""])
+    @pytest.mark.parametrize("bad_name", ["123bad", "foo;rm", "a b", "foo\n", ""])
     def test_bind_rejects_invalid_function_name(self, bad_name: str):
         res = runner.invoke(app, ["bind", bad_name])
         assert res.exit_code == 1

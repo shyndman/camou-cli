@@ -1,4 +1,4 @@
-"""CLI client (Typer): resolves flags, starts the daemon if needed, sends commands."""
+"""CLI client (Typer): resolves flags, emits shell bindings, and talks to the daemon."""
 
 from __future__ import annotations
 
@@ -86,10 +86,14 @@ _PANEL_INTERACTION = "Interaction"
 _PANEL_TABS = "Tabs"
 _PANEL_SESSIONS = "Sessions & Browser"
 
-DEFAULT_BIND_NAME: str = "mycamou"
-_BIND_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
-_FISH_SAFE_RE = re.compile(r"^[A-Za-z0-9_./:@%+=,-]+$")
+_DEFAULT_BIND_NAME: str = "mycamou"
+_BIND_SESSION_BYTES: int = 4
+_BIND_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
+_FISH_SAFE_RE = re.compile(r"[A-Za-z0-9_./:@%+=,-]+")
 _BIND_ALLOWED_PARAMS: frozenset[str] = frozenset({"engine", "share", "runtime_dir"})
+# Typer vendors Click privately (typer._click.core), so click.core.ParameterSource
+# is a distinct Enum class; match by member name instead of importing private APIs.
+_PARAM_SOURCE_COMMANDLINE: str = "COMMANDLINE"
 
 
 class Shell(StrEnum):
@@ -106,14 +110,6 @@ class _BindOptions:
     engine: Engine | None
     share: str | None
     runtime_dir: str | None
-
-
-def _fish_quote(value: str) -> str:
-    """Quote a single argument for fish shell."""
-    if value and _FISH_SAFE_RE.match(value):
-        return value
-    escaped = value.replace("\\", "\\\\").replace("'", "\\'")
-    return f"'{escaped}'"
 
 
 def _version_callback(value: bool) -> None:
@@ -246,7 +242,7 @@ def global_options(
                 if p.name is not None
                 and p.name not in _BIND_ALLOWED_PARAMS
                 and (src := ctx.get_parameter_source(p.name)) is not None
-                and src.name == "COMMANDLINE"
+                and src.name == _PARAM_SOURCE_COMMANDLINE
             ]
             if rejected:
                 raise ValueError(f"{', '.join(rejected)} cannot be used with 'bind'")
@@ -655,9 +651,9 @@ def bind(
     name: Annotated[
         str,
         typer.Argument(
-            help=f"Shell function name to define (default: {DEFAULT_BIND_NAME})."
+            help=f"Shell function name to define (default: {_DEFAULT_BIND_NAME})."
         ),
-    ] = DEFAULT_BIND_NAME,
+    ] = _DEFAULT_BIND_NAME,
     shell: Annotated[
         Shell | None,
         typer.Option(
@@ -667,21 +663,23 @@ def bind(
     ] = None,
 ) -> None:
     """Print a shell function bound to a fresh Session ID for eval/source."""
-    if not _BIND_NAME_RE.match(name):
+    if not _BIND_NAME_RE.fullmatch(name):
+        logger.debug("Rejected invalid bind function name: %r", name)
         print(
             f"Error: invalid function name '{name}'; "
-            + "must match [A-Za-z_][A-Za-z0-9_-]*",
+            + f"must match {_BIND_NAME_RE.pattern}",
             file=sys.stderr,
         )
         raise typer.Exit(1)
 
     opts = cast(_BindOptions, ctx.obj)
+    session_id = secrets.token_hex(_BIND_SESSION_BYTES)
     parts: list[str] = ["camou"]
     if opts.engine is not None:
         parts.extend(["--engine", str(opts.engine)])
     if opts.runtime_dir is not None:
         parts.extend(["--runtime-dir", opts.runtime_dir])
-    parts.extend(["--session", secrets.token_hex(4)])
+    parts.extend(["--session", session_id])
     if opts.share is not None:
         parts.extend(["--share", opts.share])
 
@@ -690,12 +688,27 @@ def bind(
         if os.path.basename(os.environ.get("SHELL", "")) == "fish"
         else Shell.POSIX
     )
+    logger.debug(
+        "Bound function '%s' (%s) to session '%s' (share=%s)",
+        name,
+        target_shell,
+        session_id,
+        opts.share,
+    )
     if target_shell is Shell.FISH:
         cmd = " ".join(_fish_quote(p) for p in parts)
         print(f"function {name}; {cmd} $argv; end")
     else:
         cmd = " ".join(shlex.quote(p) for p in parts)
         print(f'{name}() {{ {cmd} "$@"; }}')
+
+
+def _fish_quote(value: str) -> str:
+    """Quote a single argument for fish shell."""
+    if value and _FISH_SAFE_RE.fullmatch(value):
+        return value
+    escaped = value.replace("\\", "\\\\").replace("'", "\\'")
+    return f"'{escaped}'"
 
 
 @app.command(rich_help_panel=_PANEL_SESSIONS)

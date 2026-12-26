@@ -105,7 +105,7 @@ camou sessions --persistent                               # List on-disk persist
 camou --session <id> <cmd>                                # Run command in a named Session
 camou --share <name> --session <id> open <url>            # Start/join a Shared Browser as a Tenant Session
 camou --session <id> quit                                 # Close only this Session
-eval $(camou [--share <name>] bind [fn])                  # Define a shell function (default: mycamou) bound to a fresh Session ID
+eval "$(camou [--share <name>] bind [fn] [--shell posix|fish])" # Define a shell function (default: mycamou) bound to a fresh Session ID; in fish: `... | source`
 ```
 
 - **Standalone Session (default):** When starting a new Session without `--share`, `open` launches a Standalone Session with its own exclusive Browser (default `--session` is `default`). Other Sessions cannot join a Standalone Session.
@@ -135,7 +135,7 @@ camou install --with-deps     # Download the Camoufox executable + system libs (
 ```bash
 camou --engine <name> ...      # Browser Engine: camoucat (Firefox, default) or camouwolf (Chromium)
 camou --session <id> ...       # Session name; isolates Tabs, refs, history, and idle timeout
-camou --share <name> ...       # Shared Browser name to attach a Tenant Session to (requires --session)
+camou --share <name> ...       # Shared Browser name to attach a Tenant Session to (requires --session, except on bind)
 camou --timeout <seconds> ...  # Per-Session idle timeout in seconds (default: 1800, set on first open)
 camou --headed ...             # Show Browser window (not headless)
 camou --json ...               # JSON output for parsing

@@ -10,9 +10,9 @@ camou install
 
 # Bind a shell function (`mycamou` by default) to a fresh Session on a Shared Browser.
 # In fish: camou --share work bind | source
-eval $(camou --share work bind)
+eval "$(camou --share work bind)"
 
-# Open a page (launches the Shared Browser if it isn't running yet)
+# Open a URL in a Tab (launches the Shared Browser if it isn't running yet)
 mycamou open https://example.com
 
 # Inspect interactive elements and their @ref IDs
