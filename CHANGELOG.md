@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.8.0](https://github.com/shyndman/camou-cli/compare/v0.7.0...v0.8.0) (2026-12-26)
+
+
+### Features
+
+* add 24-bit Rich color formatting for Snapshots and Snapshot Diffs ([8185ea4](https://github.com/shyndman/camou-cli/commit/8185ea40442e7f9b65a6ac7ffc893570d0ccadda))
+* add camou bind shell helper and remove engine shorthands ([52016ca](https://github.com/shyndman/camou-cli/commit/52016ca41d610c50f1a24a03c9a36b35e05d4c9a))
+
+
+### Bug Fixes
+
+* address code review findings on camou bind ([e9b357d](https://github.com/shyndman/camou-cli/commit/e9b357d48d789590064aa80577dd190a01583194))
+
+
+### Refactoring
+
+* emit shell alias from camou bind for tab completions ([206f090](https://github.com/shyndman/camou-cli/commit/206f0904a56875db3ad129ef749ba441434d5bde))
+* split rendering package and address code review findings ([4080cf9](https://github.com/shyndman/camou-cli/commit/4080cf9ecf1076ba55367e68164c7eca0e00ede8))
+
 ## [0.7.0](https://github.com/shyndman/camoufox-cli/compare/v0.6.0...v0.7.0) (2026-12-25)
 
 
